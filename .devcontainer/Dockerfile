@@ -1,4 +1,4 @@
-FROM python:3.14-bookworm
+FROM python:3.15-bookworm
 
 USER root
 RUN apt update && apt install -y ffmpeg libturbojpeg0-dev git curl jq vim && rm -rf /var/lib/apt/lists/*

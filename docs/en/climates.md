@@ -2,7 +2,7 @@
 
 [← Documentation](../../README.md#documentation) · [Français](../fr/climates.md)
 
-[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat/blob/main/documentation/en/feature-auto-start-stop.md) can stop a climate that has nothing to do, and restart it when needed. This works for its `over_climate` thermostats, whatever the equipment behind them (heat pump, air conditioner, reversible unit...). Each such thermostat has a `switch.<thermostat>_enable_auto_start_stop` that turns the feature on or off.
+[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat/blob/main/documentation/en/feature-auto-start-stop.md) can stop a climate that has nothing to do, and restart it when needed. This works for its `over_climate` thermostats, whatever the equipment behind them (heat pump, air conditioner, reversible unit...). Each such thermostat has an auto start/stop switch that turns the feature on or off. Since Versatile Thermostat 11 this switch comes from the [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) plugin: a migrated thermostat keeps its former id, `switch.<thermostat>_enable_auto_start_stop`; a new one gets `switch.<thermostat>_auto_start_stop_enable` (named "auto-start/stop enable"), or `_auto_start_stop_activation` on a French Home Assistant.
 
 HomeShift drives that switch from the climate's **target temperature**. For each thermostat mode you set a **setpoint threshold**: your scheduler's comfort slots (a high temperature in heating, a low one in cooling) keep the climate running, and its eco slots let Versatile Thermostat stop it.
 
@@ -22,8 +22,8 @@ HomeShift drives that switch from the climate's **target temperature**. For each
 
 | Field | What to set |
 | --- | --- |
-| **Auto start/stop switch** | The thermostat's switch, whose id ends with `_enable_auto_start_stop`. Any switch is accepted. |
-| **Climate** | The climate whose target temperature is read. Left empty, it is deduced from the switch (`switch.salon_enable_auto_start_stop` is `climate.salon`). |
+| **Auto start/stop switch** | The thermostat's auto start/stop switch. Any switch is accepted. |
+| **Climate** | The climate whose target temperature is read. Left empty, it is the climate on the switch's device (the plugin puts its switch on the thermostat's device), else it is deduced from the switch id (`switch.salon_enable_auto_start_stop` or `switch.salon_auto_start_stop_enable` is `climate.salon`). |
 | One threshold per thermostat mode | In °C, labelled with its rule: *Heating: runs while the setpoint is at or above*, *Cooling* and *Ventilation: runs while the setpoint is at or below*. Leave a mode empty and HomeShift does not drive the switch in it. At least one is needed. |
 
 Each climate has its own thresholds. **Edit a climate** changes them and shows the climate's current setpoint, **Remove climates** stops driving the switches (they keep their state).

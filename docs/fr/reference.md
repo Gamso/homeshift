@@ -113,7 +113,7 @@ Le nombre d'[équipements](climates.md) gardés en marche par leur consigne en c
 | Clé | Signification |
 | --- | --- |
 | `switch` | L'interrupteur d'auto start/stop |
-| `name` | Son nom, sans « Enable auto start/stop » |
+| `name` | Son nom, sans le suffixe d'auto start/stop (« Enable auto start/stop », « auto-start/stop activation »...) |
 | `driven` | Si HomeShift le pilote dans le mode thermostat en cours |
 | `comfort` | Si sa consigne est du côté confort du seuil (`null` quand il n'est pas piloté) |
 | `auto_start_stop` | L'état réel de l'interrupteur (`null` s'il est indisponible) |

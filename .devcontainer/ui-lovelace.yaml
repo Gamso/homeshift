@@ -10,7 +10,7 @@ views:
         title: Heat pump auto start/stop (simulated)
         entities:
           - switch.salon_enable_auto_start_stop
-          - switch.chambre_enable_auto_start_stop
+          - switch.chambre_auto_start_stop_enable
           - sensor.homeshift_auto_start_stop
 
   - title: Chauffage

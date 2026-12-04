@@ -1045,17 +1045,21 @@ def _heat_pump_schema(data: dict[str, Any], item: dict[str, Any] | None, *, with
     return vol.Schema(fields)
 
 
-def _validate_heat_pump(user_input: dict[str, Any], data: dict[str, Any], switch: str | None = None) -> dict[str, str]:
+def _validate_heat_pump(
+    hass, user_input: dict[str, Any], data: dict[str, Any], switch: str | None = None
+) -> dict[str, str]:
     """Return the form errors: no threshold at all, no climate to read the setpoint from."""
     errors: dict[str, str] = {}
     if all(user_input.get(_threshold_field(key)) is None for key in _driven_thermostat_modes(data)):
         errors[_threshold_field(next(iter(_driven_thermostat_modes(data)), "heating"))] = "no_threshold"
-    if not (user_input.get(CONF_ITEM_CLIMATE) or default_climate(switch or user_input.get(CONF_ITEM_SWITCH) or "")):
+    if not (user_input.get(CONF_ITEM_CLIMATE) or default_climate(switch or user_input.get(CONF_ITEM_SWITCH) or "", hass)):
         errors[CONF_ITEM_CLIMATE] = "no_climate"
     return errors
 
 
-def _apply_heat_pump(user_input: dict[str, Any], switch: str, data: dict[str, Any]) -> list[dict[str, Any]]:
+def _apply_heat_pump(
+    hass, user_input: dict[str, Any], switch: str, data: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Return the items with this switch's settings added, or updated in place."""
     thresholds = {
         key: float(user_input[_threshold_field(key)])
@@ -1064,7 +1068,7 @@ def _apply_heat_pump(user_input: dict[str, Any], switch: str, data: dict[str, An
     }
     new = {
         CONF_ITEM_SWITCH: switch,
-        CONF_ITEM_CLIMATE: user_input.get(CONF_ITEM_CLIMATE) or default_climate(switch),
+        CONF_ITEM_CLIMATE: user_input.get(CONF_ITEM_CLIMATE) or default_climate(switch, hass),
         CONF_ITEM_SETPOINT_THRESHOLDS: thresholds,
     }
     items = [dict(item) for item in _heat_pump_items(data)]
@@ -1086,7 +1090,7 @@ def _configured_heat_pump_options(hass, data: dict[str, Any]) -> list[selector.S
 
 def _setpoint_text(hass, item: dict[str, Any] | None, switch: str) -> str:
     """Return the climate's current target temperature ("17.5 °C"), or "—" when it has none."""
-    climate = (item or {}).get(CONF_ITEM_CLIMATE) or default_climate(switch)
+    climate = (item or {}).get(CONF_ITEM_CLIMATE) or default_climate(switch, hass)
     state = hass.states.get(climate) if climate else None
     try:
         return f"{float(state.attributes.get('temperature')):g} °C" if state else "—"
@@ -1566,12 +1570,13 @@ class _HomeShiftMenuSteps:
         errors: dict[str, str] = {}
         item = next((item for item in _heat_pump_items(data) if item[CONF_ITEM_SWITCH] == switch), None)
         if user_input is not None:
-            errors = _validate_heat_pump(user_input, data, switch)
+            errors = _validate_heat_pump(self.hass, user_input, data, switch)
             if not errors:
                 self._store(
                     "heat_pumps",
                     {
                         CONF_AUTO_START_STOP_ITEMS: _apply_heat_pump(
+                            self.hass,
                             user_input, switch or user_input[CONF_ITEM_SWITCH], data
                         )
                     },

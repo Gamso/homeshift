@@ -1776,6 +1776,7 @@ class TestPreviewsAndCurrentValues:
         hass.states.get.side_effect = {"climate.salon": _state({"temperature": 17.5})}.get
         assert cf._setpoint_text(hass, None, "switch.salon_enable_auto_start_stop") == "17.5 °C"
         assert cf._setpoint_text(hass, {"climate": "climate.other"}, "switch.salon_enable_auto_start_stop") == "—"
+        assert cf._setpoint_text(hass, None, "switch.salon_auto_start_stop_activation") == "17.5 °C"
 
     async def test_the_edit_form_of_a_climate_shows_its_setpoint(self):
         flow = TestHeatPumpSteps()._flow()

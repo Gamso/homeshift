@@ -20,6 +20,11 @@ Requires Home Assistant **2026.11.0** or later and, for the climate schedules, [
 - **Switches per day mode** (options): any switch turned on in its day modes and off in the others (lights, presence simulation, a Scheduler schedule that only moves vanes…).
 - The card's status bar shows the active ha-chauffage schedule next to the day mode.
 
+### 🐛 Fixes
+
+**Climates**
+- Support the [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) plugin, which provides the auto start/stop switch since Versatile Thermostat 11. The climate is now found on the switch's device, whatever its id, and the ids `_auto_start_stop_enable`, `_auto_start_stop_activation` and `_auto_start_stop` are recognized as well. Names like "Salon auto-start/stop activation" show as "Salon" in the card and the options.
+
 ### 🛠️ Development
 
 - The devcontainer is a complete test instance: it installs ha-chauffage, adds simulated climates (a reversible heat pump with fan and vanes, two heaters) and seeds one ha-chauffage schedule per day mode and season, with a *Chauffage* dashboard view.

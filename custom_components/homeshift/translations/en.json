@@ -306,8 +306,8 @@
           "threshold_ventilation": "{tname_ventilation}: runs while the setpoint is at or below"
         },
         "data_description": {
-          "switch": "The Versatile Thermostat (over_climate) switch whose id ends with _enable_auto_start_stop. Any switch is accepted.",
-          "climate": "The climate whose target temperature is read. Left empty, it is taken from the switch id (switch.salon_enable_auto_start_stop → climate.salon).",
+          "switch": "The Versatile Thermostat (over_climate) auto start/stop switch: since Versatile Thermostat 11, provided by the vtherm_auto_start_stop plugin (\"auto-start/stop enable\"). Any switch is accepted.",
+          "climate": "The climate whose target temperature is read. Left empty, it is the climate on the switch's device, else it is taken from the switch id (switch.salon_enable_auto_start_stop or switch.salon_auto_start_stop_enable → climate.salon).",
           "threshold_heating": "In °C. Empty: not driven in this mode.",
           "threshold_cooling": "In °C. Empty: not driven in this mode.",
           "threshold_ventilation": "In °C. Empty: not driven in this mode."
@@ -332,7 +332,7 @@
           "threshold_ventilation": "{tname_ventilation}: runs while the setpoint is at or below"
         },
         "data_description": {
-          "climate": "The climate whose target temperature is read. Left empty, it is taken from the switch id (switch.salon_enable_auto_start_stop → climate.salon).",
+          "climate": "The climate whose target temperature is read. Left empty, it is the climate on the switch's device, else it is taken from the switch id (switch.salon_enable_auto_start_stop or switch.salon_auto_start_stop_enable → climate.salon).",
           "threshold_heating": "In °C. Empty: not driven in this mode.",
           "threshold_cooling": "In °C. Empty: not driven in this mode.",
           "threshold_ventilation": "In °C. Empty: not driven in this mode."
@@ -695,8 +695,8 @@
           "threshold_ventilation": "{tname_ventilation}: runs while the setpoint is at or below"
         },
         "data_description": {
-          "switch": "The Versatile Thermostat (over_climate) switch whose id ends with _enable_auto_start_stop. Any switch is accepted.",
-          "climate": "The climate whose target temperature is read. Left empty, it is taken from the switch id (switch.salon_enable_auto_start_stop → climate.salon).",
+          "switch": "The Versatile Thermostat (over_climate) auto start/stop switch: since Versatile Thermostat 11, provided by the vtherm_auto_start_stop plugin (\"auto-start/stop enable\"). Any switch is accepted.",
+          "climate": "The climate whose target temperature is read. Left empty, it is the climate on the switch's device, else it is taken from the switch id (switch.salon_enable_auto_start_stop or switch.salon_auto_start_stop_enable → climate.salon).",
           "threshold_heating": "In °C. Empty: not driven in this mode.",
           "threshold_cooling": "In °C. Empty: not driven in this mode.",
           "threshold_ventilation": "In °C. Empty: not driven in this mode."
@@ -721,7 +721,7 @@
           "threshold_ventilation": "{tname_ventilation}: runs while the setpoint is at or below"
         },
         "data_description": {
-          "climate": "The climate whose target temperature is read. Left empty, it is taken from the switch id (switch.salon_enable_auto_start_stop → climate.salon).",
+          "climate": "The climate whose target temperature is read. Left empty, it is the climate on the switch's device, else it is taken from the switch id (switch.salon_enable_auto_start_stop or switch.salon_auto_start_stop_enable → climate.salon).",
           "threshold_heating": "In °C. Empty: not driven in this mode.",
           "threshold_cooling": "In °C. Empty: not driven in this mode.",
           "threshold_ventilation": "In °C. Empty: not driven in this mode."

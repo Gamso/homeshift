@@ -4,6 +4,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
+
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.homeshift.auto_start_stop import (
     AutoStartStopManager,
@@ -77,6 +81,62 @@ class TestParseItems:
     def test_the_switch_name_loses_its_vtherm_suffix(self):
         assert heat_pump_name("Salon Enable auto start/stop") == "Salon"
         assert heat_pump_name("Enable auto start/stop") == "Enable auto start/stop"
+
+    @pytest.mark.parametrize(
+        "name", ["Salon auto-start/stop enable", "Salon auto-start/stop activation", "Salon auto-start/stop"]
+    )
+    def test_the_switch_name_loses_the_plugin_suffix(self, name):
+        """Versatile Thermostat 11's vtherm_auto_start_stop plugin, in English and French."""
+        assert heat_pump_name(name) == "Salon"
+
+    @pytest.mark.parametrize(
+        "switch",
+        [
+            "switch.salon_auto_start_stop_enable",
+            "switch.salon_auto_start_stop_activation",
+            "switch.salon_auto_start_stop",
+        ],
+    )
+    def test_the_climate_is_deduced_from_a_plugin_switch_id(self, switch):
+        assert default_climate(switch) == CLIMATE
+
+
+class TestDeviceClimate:
+    """The vtherm_auto_start_stop plugin puts its switch on the VTherm's device."""
+
+    @staticmethod
+    def _device(hass, entry_id: str = "vtherm"):
+        entry = MockConfigEntry(domain="versatile_thermostat", entry_id=entry_id)
+        entry.add_to_hass(hass)
+        return dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("vt", entry_id)})
+
+    @staticmethod
+    def _entity(hass, domain: str, platform: str, object_id: str, device_id: str | None) -> str:
+        registry = er.async_get(hass)
+        return registry.async_get_or_create(
+            domain, platform, object_id, suggested_object_id=object_id, device_id=device_id
+        ).entity_id
+
+    async def test_the_climate_of_the_switch_device_wins_over_its_id(self, hass):
+        device = self._device(hass)
+        climate = self._entity(hass, "climate", "versatile_thermostat", "living_room", device.id)
+        switch = self._entity(hass, "switch", "vtherm_auto_start_stop", "salon_auto_start_stop", device.id)
+        assert default_climate(switch, hass) == climate
+        (pump,) = parse_items([{**SALON, "switch": switch}], hass)
+        assert pump.climate == climate
+
+    async def test_a_versatile_thermostat_climate_comes_first(self, hass):
+        device = self._device(hass)
+        self._entity(hass, "climate", "other", "underlying", device.id)
+        climate = self._entity(hass, "climate", "versatile_thermostat", "living_room", device.id)
+        switch = self._entity(hass, "switch", "vtherm_auto_start_stop", "anything", device.id)
+        assert default_climate(switch, hass) == climate
+
+    async def test_without_a_climate_on_the_device_the_id_decides(self, hass):
+        device = self._device(hass)
+        switch = self._entity(hass, "switch", "vtherm_auto_start_stop", "salon_auto_start_stop_enable", device.id)
+        assert default_climate(switch, hass) == CLIMATE
+        assert default_climate("switch.not_registered", hass) is None
 
 
 class TestHeating:

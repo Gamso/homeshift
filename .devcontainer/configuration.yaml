@@ -75,8 +75,10 @@ template:
         unit_of_measurement: "°C"
         icon: mdi:thermometer
         state: "{{ states('input_number.outdoor_temperature') }}"
-  # Stand-ins for switch.<vtherm>_enable_auto_start_stop, to try the heat
-  # pump auto start/stop without a Versatile Thermostat.
+  # Stand-ins for the Versatile Thermostat auto start/stop switch, to try the
+  # heat pump auto start/stop without a Versatile Thermostat: the salon one
+  # named like a VT < 11 (or migrated) switch, the chambre one like the
+  # vtherm_auto_start_stop plugin's (switch.chambre_auto_start_stop_enable).
   - switch:
       - name: "Salon Enable auto start/stop"
         unique_id: switch_salon_enable_auto_start_stop
@@ -89,8 +91,8 @@ template:
           action: input_boolean.turn_off
           target:
             entity_id: input_boolean.salon_auto_start_stop
-      - name: "Chambre Enable auto start/stop"
-        unique_id: switch_chambre_enable_auto_start_stop
+      - name: "Chambre auto-start/stop enable"
+        unique_id: switch_chambre_auto_start_stop_enable
         state: "{{ is_state('input_boolean.chambre_auto_start_stop', 'on') }}"
         turn_on:
           action: input_boolean.turn_on

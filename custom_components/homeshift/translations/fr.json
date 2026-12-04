@@ -306,8 +306,8 @@
           "threshold_ventilation": "{tname_ventilation} : tourne si la consigne est inférieure ou égale à"
         },
         "data_description": {
-          "switch": "L'interrupteur du Versatile Thermostat (over_climate) dont l'identifiant se termine par _enable_auto_start_stop. Tout autre interrupteur est accepté.",
-          "climate": "Le climate dont on lit la température de consigne. Vide, il est déduit de l'identifiant de l'interrupteur (switch.salon_enable_auto_start_stop → climate.salon).",
+          "switch": "L'interrupteur d'auto start/stop du Versatile Thermostat (over_climate) : depuis Versatile Thermostat 11, fourni par le plugin vtherm_auto_start_stop (« auto-start/stop activation »). Tout autre interrupteur est accepté.",
+          "climate": "Le climate dont on lit la température de consigne. Vide, c'est le climate de l'appareil de l'interrupteur, sinon il est déduit de son identifiant (switch.salon_enable_auto_start_stop ou switch.salon_auto_start_stop_activation → climate.salon).",
           "threshold_heating": "En °C. Vide : non piloté dans ce mode.",
           "threshold_cooling": "En °C. Vide : non piloté dans ce mode.",
           "threshold_ventilation": "En °C. Vide : non piloté dans ce mode."
@@ -332,7 +332,7 @@
           "threshold_ventilation": "{tname_ventilation} : tourne si la consigne est inférieure ou égale à"
         },
         "data_description": {
-          "climate": "Le climate dont on lit la température de consigne. Vide, il est déduit de l'identifiant de l'interrupteur (switch.salon_enable_auto_start_stop → climate.salon).",
+          "climate": "Le climate dont on lit la température de consigne. Vide, c'est le climate de l'appareil de l'interrupteur, sinon il est déduit de son identifiant (switch.salon_enable_auto_start_stop ou switch.salon_auto_start_stop_activation → climate.salon).",
           "threshold_heating": "En °C. Vide : non piloté dans ce mode.",
           "threshold_cooling": "En °C. Vide : non piloté dans ce mode.",
           "threshold_ventilation": "En °C. Vide : non piloté dans ce mode."
@@ -695,8 +695,8 @@
           "threshold_ventilation": "{tname_ventilation} : tourne si la consigne est inférieure ou égale à"
         },
         "data_description": {
-          "switch": "L'interrupteur du Versatile Thermostat (over_climate) dont l'identifiant se termine par _enable_auto_start_stop. Tout autre interrupteur est accepté.",
-          "climate": "Le climate dont on lit la température de consigne. Vide, il est déduit de l'identifiant de l'interrupteur (switch.salon_enable_auto_start_stop → climate.salon).",
+          "switch": "L'interrupteur d'auto start/stop du Versatile Thermostat (over_climate) : depuis Versatile Thermostat 11, fourni par le plugin vtherm_auto_start_stop (« auto-start/stop activation »). Tout autre interrupteur est accepté.",
+          "climate": "Le climate dont on lit la température de consigne. Vide, c'est le climate de l'appareil de l'interrupteur, sinon il est déduit de son identifiant (switch.salon_enable_auto_start_stop ou switch.salon_auto_start_stop_activation → climate.salon).",
           "threshold_heating": "En °C. Vide : non piloté dans ce mode.",
           "threshold_cooling": "En °C. Vide : non piloté dans ce mode.",
           "threshold_ventilation": "En °C. Vide : non piloté dans ce mode."
@@ -721,7 +721,7 @@
           "threshold_ventilation": "{tname_ventilation} : tourne si la consigne est inférieure ou égale à"
         },
         "data_description": {
-          "climate": "Le climate dont on lit la température de consigne. Vide, il est déduit de l'identifiant de l'interrupteur (switch.salon_enable_auto_start_stop → climate.salon).",
+          "climate": "Le climate dont on lit la température de consigne. Vide, c'est le climate de l'appareil de l'interrupteur, sinon il est déduit de son identifiant (switch.salon_enable_auto_start_stop ou switch.salon_auto_start_stop_activation → climate.salon).",
           "threshold_heating": "En °C. Vide : non piloté dans ce mode.",
           "threshold_cooling": "En °C. Vide : non piloté dans ce mode.",
           "threshold_ventilation": "En °C. Vide : non piloté dans ce mode."

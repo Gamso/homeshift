@@ -230,6 +230,15 @@ if [ -f ${PWD}/config/custom_components/chauffage/manifest.json ]; then
 fi
 
 echo ""
+echo "📦 Installing the requirements Home Assistant needs at its first start..."
+# And those of the integrations set up at the first start (calendars, analytics...).
+BASE_REQUIREMENTS=$(python3 "${PWD}/.devcontainer/ha_base_requirements.py" analytics hassio infrared radio_frequency local_calendar)
+if pip install -q ${BASE_REQUIREMENTS}; then
+    echo "   ✅ ${BASE_REQUIREMENTS}"
+else
+    echo "   ⚠️  Could not install them: the UI may not load"
+fi
+
 echo "🚀 Starting Home Assistant in the background..."
 
 

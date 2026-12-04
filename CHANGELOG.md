@@ -24,6 +24,7 @@ Requires Home Assistant **2026.11.0** or later and, for the climate schedules, [
 
 - The devcontainer is a complete test instance: it installs ha-chauffage, adds simulated climates (a reversible heat pump with fan and vanes, two heaters) and seeds one ha-chauffage schedule per day mode and season, with a *Chauffage* dashboard view.
 - A fresh devcontainer config no longer fails while adding the integrations (`.storage` did not exist yet).
+- The devcontainer installs the requirements Home Assistant needs at its first start, so the UI no longer hangs on a missing module (hassil…) when it lists the services.
 
 ## 2.2.0
 

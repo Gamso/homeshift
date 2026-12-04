@@ -22,6 +22,7 @@ logger:
   logs:
     homeassistant.components.lovelace: debug
     custom_components.homeshift: debug
+    custom_components.chauffage: debug
 
 # User interface - use YAML mode to load ui-lovelace.yaml
 lovelace:
@@ -34,9 +35,10 @@ lovelace:
       icon: mdi:view-dashboard
       show_in_sidebar: true
 
-# Scheduler integration
-scheduler:
-  # No specific config needed, component will auto-configure
+# Simulated climates for ha-chauffage to schedule: a reversible heat pump
+# with vanes (Salon) and two heaters (Bureau, Chambre)
+climate:
+  - platform: homeshift_sim
 
 # Simulated test devices
 input_boolean:

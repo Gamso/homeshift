@@ -44,7 +44,7 @@ La carte est documentée pour les utilisateurs dans [La carte](card.md).
 
 ## Devcontainer
 
-**Dev Containers: Reopen in Container** dans VS Code construit la carte, puis démarre un Home Assistant sur http://localhost:8123 avec HomeShift, l'intégration Scheduler et sa carte, des plannings d'exemple, des volets simulés, une température extérieure et deux interrupteurs d'auto start/stop simulés. `./container card` reconstruit la carte et `./container restart` redémarre Home Assistant.
+**Dev Containers: Reopen in Container** dans VS Code construit la carte, puis démarre un Home Assistant sur http://localhost:8123 avec HomeShift, ha-chauffage et un planning par mode du jour et par saison, trois climates simulés (une pompe à chaleur réversible avec volets, deux radiateurs), et sa carte, des plannings d'exemple, des volets simulés, une température extérieure et deux interrupteurs d'auto start/stop simulés. `./container card` reconstruit la carte et `./container restart` redémarre Home Assistant.
 
 ## Intégration continue
 

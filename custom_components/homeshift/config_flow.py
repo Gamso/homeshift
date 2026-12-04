@@ -21,6 +21,7 @@ from .const import (
     CONF_DAY_MODE_MAP,
     CONF_THERMOSTAT_MODE_MAP,
     CONF_SCHEDULERS_PER_MODE,
+    CONF_CHAUFFAGE_SCHEDULES,
     CONF_MODE_DEFAULT,
     CONF_MODE_WEEKEND,
     CONF_MODE_HOLIDAY,
@@ -68,6 +69,7 @@ from .const import (
     parse_key_value_map,
 )
 from .auto_start_stop import default_climate, heat_pump_name
+from .chauffage import async_get_schedules, drives_climate
 from .cover_manager import sun_time_at_elevation
 
 _LOGGER = logging.getLogger(__name__)
@@ -372,109 +374,154 @@ def _validate_calendars(hass, user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-def _get_scheduler_options(hass) -> list[selector.SelectOptionDict]:
-    """Return SelectSelector options for scheduler-like switch entities.
+# Thermostat modes that run an ha-chauffage schedule (Off pauses ha-chauffage instead)
+CHAUFFAGE_THERMOSTAT_KEYS = ("heating", "cooling", "ventilation")
 
-    Each option shows the scheduler's friendly name alone, so the chips stay
-    short enough to read; the entity id is added back only to tell apart
-    schedulers sharing the same name.
+
+def _chauffage_field(mode_key: str, thermostat_key: str) -> str:
+    """Return the form field holding the ha-chauffage schedule of a day mode and a thermostat mode."""
+    return f"{mode_key.lower()}_{thermostat_key}"
+
+
+def _chauffage_schema(data: dict[str, Any], schedules: list[dict[str, Any]]) -> vol.Schema:
+    """Build the ha-chauffage table: per day mode, one schedule per thermostat mode.
+
+    Every field may stay empty: HomeShift then leaves the active schedule as
+    it is for that day mode and thermostat mode. A schedule no longer in
+    ha-chauffage is still offered, marked, so that saving does not drop it
+    without a word.
     """
-    found = [
-        (state.entity_id, state.attributes.get("friendly_name") or state.entity_id)
-        for state in hass.states.async_all("switch")
-        if "schedule" in state.entity_id.lower() or state.attributes.get("next_trigger") is not None
-    ]
-    names = [name for _, name in found]
+    day_mode_map = _parse_day_mode_map(data.get(CONF_DAY_MODE_MAP, DEFAULT_DAY_MODE_MAP))
+    table: dict[str, dict[str, str]] = data.get(CONF_CHAUFFAGE_SCHEDULES) or {}
     options: list[selector.SelectOptionDict] = [
-        {
-            "value": entity_id,
-            "label": name if names.count(name) == 1 else f"{name} ({entity_id})",
-        }
-        for entity_id, name in found
+        {"value": str(item["id"]), "label": str(item.get("name") or item["id"])}
+        for item in schedules
+        if isinstance(item, dict) and item.get("id")
     ]
-    options.sort(key=lambda x: x["label"])
-    return options
-
-
-def _scheduler_selector(hass) -> selector.SelectSelector | selector.EntitySelector:
-    """Return the best selector for scheduler entities."""
-    opts = _get_scheduler_options(hass)
-    if opts:
-        return selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=opts,
-                multiple=True,
-                mode=selector.SelectSelectorMode.DROPDOWN,
+    known = {option["value"] for option in options}
+    for row in table.values():
+        for schedule in (row or {}).values():
+            if schedule and schedule not in known:
+                options.append({"value": schedule, "label": f"{schedule} (?)"})
+                known.add(schedule)
+    sel = selector.SelectSelector(
+        selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+    )
+    schema_dict: dict = {}
+    for key in day_mode_map:
+        row = table.get(key) or {}
+        fields: dict = {}
+        for thermostat_key in CHAUFFAGE_THERMOSTAT_KEYS:
+            field = _chauffage_field(key, thermostat_key)
+            value = row.get(thermostat_key)
+            marker = (
+                vol.Optional(field, description={"suggested_value": value}) if value else vol.Optional(field)
             )
-        )
+            fields[marker] = sel
+        schema_dict[vol.Required(_scheduler_section(key))] = section(vol.Schema(fields), {"collapsed": False})
+    return vol.Schema(schema_dict)
+
+
+def _extract_chauffage(user_input: dict[str, Any], data: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Extract the ha-chauffage table from the form, keyed by day mode key then thermostat mode key."""
+    day_mode_map = _parse_day_mode_map(data.get(CONF_DAY_MODE_MAP, DEFAULT_DAY_MODE_MAP))
+    flat = _flatten_sections(user_input, tuple(_scheduler_section(key) for key in day_mode_map))
+    table: dict[str, dict[str, str]] = {}
+    for key in day_mode_map:
+        row = {
+            thermostat_key: flat[_chauffage_field(key, thermostat_key)]
+            for thermostat_key in CHAUFFAGE_THERMOSTAT_KEYS
+            if flat.get(_chauffage_field(key, thermostat_key))
+        }
+        if row:
+            table[key] = row
+    return table
+
+
+def _chauffage_count(data: dict[str, Any]) -> int:
+    """Return how many cells of the ha-chauffage table name a schedule."""
+    table: dict[str, dict[str, str]] = data.get(CONF_CHAUFFAGE_SCHEDULES) or {}
+    return sum(1 for row in table.values() for schedule in (row or {}).values() if schedule)
+
+
+# What the ha-chauffage step says about ha-chauffage, in the instance's
+# language: the flow cannot translate a placeholder, and the three cases
+# share one description.
+_CHAUFFAGE_STATUS = {
+    "en": {
+        "ok": "ha-chauffage found.",
+        "not_loaded": "**ha-chauffage is not loaded.** Install and set it up (https://github.com/armellarcier/ha-chauffage), then come back here.",
+        "rules": (
+            "**ha-chauffage has activation rules** (they chose “{rules_choice}”): "
+            "they may activate another schedule than HomeShift's. Delete them in the Chauffage panel, Schedules tab."
+        ),
+    },
+    "fr": {
+        "ok": "ha-chauffage trouvé.",
+        "not_loaded": "**ha-chauffage n'est pas chargé.** Installez-le et configurez-le (https://github.com/armellarcier/ha-chauffage), puis revenez ici.",
+        "rules": (
+            "**ha-chauffage a des règles d'activation** (elles ont choisi « {rules_choice} ») : "
+            "elles peuvent activer un autre planning que celui de HomeShift. "
+            "Supprimez-les dans le panneau Chauffage, onglet Plannings."
+        ),
+    },
+}
+
+
+def _chauffage_status(hass, status: str, rules_choice: str) -> str:
+    """Return the sentence telling the state of ha-chauffage, in the instance's language."""
+    language = (getattr(hass.config, "language", None) or "en").split("-")[0]
+    texts = _CHAUFFAGE_STATUS.get(language, _CHAUFFAGE_STATUS["en"])
+    return texts[status].replace("{rules_choice}", rules_choice)
+
+
+def _switch_selector() -> selector.EntitySelector:
+    """Return the selector of the switches of one day mode."""
     return selector.EntitySelector(selector.EntitySelectorConfig(domain="switch", multiple=True))
 
 
 def _scheduler_field(mode_key: str) -> str:
-    """Return the form field name holding the schedulers of one day mode."""
+    """Return the form field name holding the switches of one day mode."""
     return f"schedulers_{mode_key.lower()}"
 
 
 def _scheduler_section(mode_key: str) -> str:
-    """Return the collapsible section grouping the schedulers of one day mode."""
+    """Return the collapsible section grouping the fields of one day mode."""
     return f"mode_{mode_key.lower()}"
 
 
-def _schedulers_schema(hass, data: dict[str, Any]) -> vol.Schema:
-    """Build scheduler form schema – one multi-select per day mode.
+def _schedulers_schema(data: dict[str, Any]) -> vol.Schema:
+    """Build the switches form schema – one multi-select per day mode.
 
     Fields are named after the stable mode key (schedulers_home, ...), never
     after the display label: the label depends on the instance language and
-    can be renamed, while the coordinator resolves schedulers by key. `data`
+    can be renamed, while the coordinator resolves switches by key. `data`
     must be the effective data (localized defaults included) so the form
     lists the modes the coordinator actually runs on.
     """
     day_mode_map = _parse_day_mode_map(data.get(CONF_DAY_MODE_MAP, DEFAULT_DAY_MODE_MAP))
-    current_schedulers: dict[str, list] = data.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
-    sel = _scheduler_selector(hass)
+    current: dict[str, list] = data.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
     schema_dict: dict = {}
     for key in day_mode_map:
-        current_value = current_schedulers.get(key, [])
         # One folded section per mode, titled with the mode's name and its
-        # scheduler count, so the long chip lists open only on demand.
+        # switch count, so the long chip lists open only on demand.
         schema_dict[vol.Required(_scheduler_section(key))] = section(
-            vol.Schema({vol.Optional(_scheduler_field(key), default=current_value): sel}),
+            vol.Schema({vol.Optional(_scheduler_field(key), default=current.get(key, [])): _switch_selector()}),
             {"collapsed": True},
         )
     return vol.Schema(schema_dict)
 
 
-def _scheduler_climates(state: Any) -> set[str]:
-    """Return the climates a Scheduler switch acts on (its entities, or its actions' targets)."""
-    candidates: list[Any] = list(state.attributes.get("entities") or [])
-    for action in state.attributes.get("actions") or []:
-        if not isinstance(action, dict):
-            continue
-        for holder in (action, action.get("target") or {}):
-            if isinstance(holder, dict):
-                ids = holder.get("entity_id") or []
-                candidates.extend([ids] if isinstance(ids, str) else ids)
-    return {entity_id for entity_id in candidates if isinstance(entity_id, str) and entity_id.startswith("climate.")}
-
-
-def _untagged_schedulers(hass, data: dict[str, Any]) -> list[str]:
-    """Return the assigned schedules acting on a climate but tagged with no thermostat mode.
-
-    Such a schedule runs whatever the thermostat mode, Off included: almost
-    always a forgotten tag in the scheduler-card.
-    """
-    thermostat_tags = set(_parse_thermostat_map(data.get(CONF_THERMOSTAT_MODE_MAP, DEFAULT_THERMOSTAT_MODE_MAP)).values())
-    assigned: set[str] = set()
+def _climate_schedules(hass, data: dict[str, Any]) -> list[str]:
+    """Return the listed Scheduler schedules that set a climate, which HomeShift leaves alone."""
+    listed: set[str] = set()
     for switches in (data.get(CONF_SCHEDULERS_PER_MODE, {}) or {}).values():
-        assigned.update(switches or [])
-    untagged = []
-    for entity_id in sorted(assigned):
-        state = hass.states.get(entity_id)
-        if state is None or not _scheduler_climates(state):
-            continue
-        if not set(state.attributes.get("tags", []) or []) & thermostat_tags:
-            untagged.append(_entity_name(hass, entity_id))
-    return untagged
+        listed.update(switches or [])
+    return [
+        _entity_name(hass, entity_id)
+        for entity_id in sorted(listed)
+        if (state := hass.states.get(entity_id)) is not None and drives_climate(state)
+    ]
 
 
 def _mode_placeholders(data: dict[str, Any]) -> dict[str, str]:
@@ -494,7 +541,7 @@ def _mode_placeholders(data: dict[str, Any]) -> dict[str, str]:
 
 
 def _extract_schedulers(user_input: dict[str, Any], data: dict[str, Any]) -> dict[str, list]:
-    """Extract scheduler assignments from form user_input, keyed by day mode key."""
+    """Extract the switches of each day mode from form user_input, keyed by day mode key."""
     day_mode_map = _parse_day_mode_map(data.get(CONF_DAY_MODE_MAP, DEFAULT_DAY_MODE_MAP))
     user_input = _flatten_sections(
         user_input, tuple(_scheduler_section(key) for key in day_mode_map)
@@ -1068,6 +1115,7 @@ _PARTS = (
     "mapping",
     "names",
     "schedulers",
+    "mode_switches",
     "cover_items",
     "daily_cover_schedule",
     "covers",
@@ -1189,6 +1237,7 @@ class _HomeShiftMenuSteps:
             "thermostat_modes": ", ".join(thermostat_modes.values()),
             "pending_count": str(len(pending)),
             "scheduler_count": str(sum(len(value or []) for value in schedulers.values())),
+            "chauffage_count": str(_chauffage_count(data)),
             "cover_count": str(len(_all_covers(data))),
             "close_at": _close_time_preview(self.hass, data)["close_at_elevation"],
             "heat_cover_count": str(len(data.get(CONF_COVER_ENTITIES) or [])),
@@ -1207,7 +1256,7 @@ class _HomeShiftMenuSteps:
         Save comes first as soon as a section was changed, so it is not
         missed at the bottom of a long menu.
         """
-        menu_options = ["calendars", "mapping", "schedulers", "covers_menu", "heat_pumps", "names"]
+        menu_options = ["calendars", "mapping", "schedulers", "mode_switches", "covers_menu", "heat_pumps", "names"]
         if self._is_config_complete():
             if self._pending_parts():
                 menu_options.insert(0, "finalize")
@@ -1308,25 +1357,51 @@ class _HomeShiftMenuSteps:
             errors=errors,
         )
 
-    # -- schedulers --------------------------------------------------------
+    # -- ha-chauffage schedules ----------------------------------------------
 
     async def async_step_schedulers(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> config_entries.ConfigFlowResult:
-        """Assign scheduler entities to each day mode."""
+        """Pick, per day mode, the ha-chauffage schedule of each thermostat mode."""
+        data = self._effective_data()
+        if user_input is not None:
+            self._store("schedulers", {CONF_CHAUFFAGE_SCHEDULES: _extract_chauffage(user_input, data)})
+            return await self.async_step_menu()
+
+        info = await async_get_schedules(self.hass)
+        if info is None:
+            status = "not_loaded"
+        elif info.get("rules_choice"):
+            status = "rules"
+        else:
+            status = "ok"
+        return self.async_show_form(
+            step_id="schedulers",
+            data_schema=_chauffage_schema(data, (info or {}).get("schedules") or []) if info is not None else vol.Schema({}),
+            description_placeholders=_mode_placeholders(data)
+            | {"status": _chauffage_status(self.hass, status, str((info or {}).get("rules_choice") or ""))},
+        )
+
+    # -- switches per day mode -----------------------------------------------
+
+    async def async_step_mode_switches(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Assign switches to each day mode."""
         data = self._effective_data()
         if user_input is not None:
             self._store(
-                "schedulers", {CONF_SCHEDULERS_PER_MODE: _extract_schedulers(user_input, data)}
+                "mode_switches", {CONF_SCHEDULERS_PER_MODE: _extract_schedulers(user_input, data)}
             )
             return await self.async_step_menu()
 
         return self.async_show_form(
-            step_id="schedulers",
-            data_schema=_schedulers_schema(self.hass, data),
+            step_id="mode_switches",
+            data_schema=_schedulers_schema(data),
             description_placeholders=_mode_placeholders(data)
-            | {"untagged": ", ".join(_untagged_schedulers(self.hass, data)) or "—"},
+            | {"climate_schedules": ", ".join(_climate_schedules(self.hass, data)) or "—"},
         )
 
     # -- covers ------------------------------------------------------------

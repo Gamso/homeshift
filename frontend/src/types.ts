@@ -23,10 +23,10 @@ export interface HomeShiftCardConfig {
   auto_start_stop_entity?: string;
   /**
    * Schedules panel: false hides it. Otherwise it appears on its own once
-   * the Scheduler integration holds schedules tagged with a day mode.
+   * ha-chauffage is set up (its select.chauffage_schedule exists).
    */
   show_schedules?: boolean;
-  /** Only the schedules acting on these entities, in the schedules panel. */
+  /** The thermostats ha-chauffage's card shows in the schedules panel; empty: all it schedules. */
   schedule_entities?: string[];
 }
 

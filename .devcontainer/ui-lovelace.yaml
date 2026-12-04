@@ -1,7 +1,5 @@
 title: HomeShift Dashboard
-resources:
-  - url: /local/scheduler-card/scheduler-card.js
-    type: module
+# ha-chauffage loads its cards on every page: no resource to declare.
 views:
   - title: Home
     path: home
@@ -15,9 +13,13 @@ views:
           - switch.chambre_auto_start_stop_enable
           - sensor.homeshift_auto_start_stop
 
-  - title: Scheduler
-    path: scheduler
-    icon: mdi:calendar-clock
+  - title: Chauffage
+    path: chauffage
+    icon: mdi:radiator
     cards:
-      - type: custom:scheduler-card
-        title: Schedules
+      - type: custom:chauffage-programme-card
+        show: all
+        thermostats:
+          - climate.salon
+          - climate.bureau
+          - climate.chambre

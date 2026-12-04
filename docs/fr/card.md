@@ -94,15 +94,9 @@ Des pastilles apparaissent en bas quand quelque chose demande votre attention : 
 
 ![Le panneau Plannings](../images/card/fr/schedules.png)
 
-Avec l'[intégration Scheduler](schedulers.md), une barre **Plannings** en bas de la carte affiche le mode du jour en cours. Appuyez dessus pour faire monter un panneau par-dessus la carte :
+Avec [ha-chauffage](schedulers.md), une barre **Plannings** en bas de la carte affiche le mode du jour en cours et le planning qu'applique ha-chauffage. Appuyez dessus pour faire monter un panneau par-dessus la carte : il affiche la carte des semaines d'ha-chauffage elle-même, avec un onglet par planning (l'actif marqué), les semaines des thermostats, leur historique et la modification des créneaux. HomeShift choisit le planning actif selon le mode du jour et le mode thermostat (voir [Plannings](schedulers.md)).
 
-- un onglet par mode du jour, un point sur le mode en cours, et une ligne qui dit si les plannings du mode affiché sont appliqués ou coupés ;
-- les frises de 24 h des plannings étiquetés avec ce mode, par pièce avec la température mesurée, le chauffage puis la climatisation ;
-- un trait sur l'heure actuelle ; un planning désactivé reste lisible, hachuré et atténué ;
-- un interrupteur par ligne, coché quand le planning tourne (orange pour le chauffage, bleu pour la climatisation) et barré d'une croix quand il est coupé. Activer la climatisation d'une pièce coupe son chauffage, et inversement ;
-- un crayon qui remplace les frises par la liste de la [scheduler-card](https://github.com/nielsfaber/scheduler-card) de l'onglet, pour ajouter et modifier des plannings.
-
-Appuyez de nouveau sur la barre, ou sur Échap, pour replier le panneau. Donnez à chaque planning le **nom de son mode du jour** comme étiquette (éditeur de la scheduler-card, **Options → Tags**) : la barre n'apparaît qu'une fois un planning étiqueté ainsi.
+Appuyez de nouveau sur la barre, ou sur Échap, pour replier le panneau. La barre apparaît une fois ha-chauffage configuré (son `select.chauffage_schedule` existe).
 
 ## Options
 
@@ -121,7 +115,7 @@ schedule_entities:
 | --- | --- | --- |
 | `name` | `Thermostat` | Titre de l'en-tête |
 | `show_schedules` | `true` | `false` masque le panneau Plannings |
-| `schedule_entities` | *(toutes)* | Seulement les plannings qui agissent sur ces entités, dans le panneau |
+| `schedule_entities` | *(toutes)* | Les thermostats que montre la carte d'ha-chauffage dans le panneau ; vide : ceux qu'ha-chauffage programme |
 | `day_mode_entity` | `select.homeshift_day_mode` | Mode du jour |
 | `thermostat_mode_entity` | `select.homeshift_thermostat_mode` | Mode thermostat |
 | `override_duration_entity` | `number.homeshift_override_duration` | Garder mon choix manuel |

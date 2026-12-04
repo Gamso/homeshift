@@ -46,10 +46,11 @@ The `.devcontainer` directory contains:
 
 - **devcontainer.json**: Main devcontainer configuration
 - **configuration.yaml**: Home Assistant configuration with debug logging for homeshift
-- **scheduler.storage**: Optional scheduler component storage file
-  - Automatically copied to `/config/.storage/` on container start
-  - Allows pre-configuring scheduler entities for testing
-  - Edit this file to add test schedules for development
+- **custom_components/homeshift_sim**: simulated climates, linked into `config/custom_components/`
+  - `climate.salon`: a reversible heat pump (heat, cool, fan only) with fan and vanes
+  - `climate.bureau`, `climate.chambre`: heaters
+- **seed_chauffage.py**: seeds ha-chauffage's storage on the first start: one schedule per day mode and
+  season (*Maison hiver*, *Maison été*, *Travail hiver*, …) with weeks for the three climates
 
 The `container` directory contains:
 
@@ -57,7 +58,7 @@ The `container` directory contains:
   - Creates necessary directories
   - Copies configuration files to Home Assistant config directory
   - Sets up the custom component symlink
-  - Copies scheduler.storage if present
+  - Installs ha-chauffage (pinned release, checksum verified) and seeds its schedules
   - Starts Home Assistant
 - **docker-compose.yml**: Docker Compose configuration for standalone container deployment
 
@@ -69,6 +70,13 @@ Once the container is running:
 2. Complete the initial Home Assistant setup
 3. Navigate to Settings → Integrations
 4. Click "Add Integration" and search for "HomeShift"
+5. In HomeShift's options, **ha-chauffage schedules**: pick, for each day mode, *<mode> hiver* for
+   Heating and *<mode> été* for Cooling
+6. Open the dashboard: the HomeShift card's **Schedules** bar shows ha-chauffage's week card; the
+   **Chauffage** view shows it on its own. Switch the thermostat mode on the card to see HomeShift
+   activate a schedule, or pause ha-chauffage in Off.
+
+To start again from the seeded schedules, delete `config/.storage/chauffage` and restart.
 
 ## Development Workflow
 
@@ -114,36 +122,6 @@ ha core update
 ```
 
 ## Troubleshooting
-
-### Customizing Scheduler Storage
-
-To add pre-configured scheduler entities for testing:
-
-1. Edit `.devcontainer/scheduler.storage`
-2. Add your test schedules in JSON format
-3. Rebuild the container or manually copy the file:
-   ```bash
-   cp .devcontainer/scheduler.storage /config/.storage/scheduler.storage
-   ```
-4. Restart Home Assistant
-
-Example scheduler.storage structure:
-```json
-{
-  "version": 1,
-  "minor_version": 1,
-  "key": "scheduler",
-  "data": {
-    "schedules": [
-      {
-        "schedule_id": "schedule_1",
-        "name": "Test Schedule",
-        "enabled": true
-      }
-    ]
-  }
-}
-```
 
 ### Container won't start
 

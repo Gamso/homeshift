@@ -4,7 +4,7 @@
 
 [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat/blob/main/documentation/fr/feature-auto-start-stop.md) peut arrêter un équipement qui n'a rien à faire, et le redémarrer quand il le faut. Cela vaut pour ses thermostats `over_climate`, quel que soit l'appareil derrière (pompe à chaleur, climatiseur, unité réversible...). Chacun de ces thermostats a un interrupteur d'auto start/stop qui active ou coupe cette fonction. Depuis Versatile Thermostat 11, cet interrupteur vient du plugin [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) : un thermostat migré garde son ancien identifiant, `switch.<thermostat>_enable_auto_start_stop` ; un nouveau reçoit `switch.<thermostat>_auto_start_stop_activation` (nommé « auto-start/stop activation »), ou `_auto_start_stop_enable` sur un Home Assistant en anglais.
 
-HomeShift pilote cet interrupteur selon la **température de consigne** du climate. Pour chaque mode thermostat, vous réglez un **seuil de consigne** : les créneaux confort de votre scheduler (une température haute en chauffage, basse en climatisation) gardent l'équipement en marche, et ses créneaux éco laissent Versatile Thermostat l'arrêter.
+HomeShift pilote cet interrupteur selon la **température de consigne** du climate. Pour chaque mode thermostat, vous réglez un **seuil de consigne** : les créneaux confort de vos plannings (une température haute en chauffage, basse en climatisation) gardent l'équipement en marche, et ses créneaux éco laissent Versatile Thermostat l'arrêter.
 
 | Mode thermostat | Consigne du côté confort | Auto start/stop | L'équipement |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Chaque équipement a ses propres seuils. **Modifier un équipement** les change 
 
 ### Exemple
 
-Un équipement de salon qui doit tourner tant que le scheduler demande au moins 19° en chauffage, et au plus 24° en climatisation :
+Un équipement de salon qui doit tourner tant que son planning demande au moins 19° en chauffage, et au plus 24° en climatisation :
 
 | Mode thermostat | Seuil | Créneau éco (consigne 17.5°) | Créneau confort (consigne 20°) |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ Un équipement de salon qui doit tourner tant que le scheduler demande au moins 
 | Climatisation | `24` | consigne 28° : **activé**, peut s'arrêter | consigne 23° : **coupé**, tourne |
 | Ventilation | *(vide)* | non piloté | non piloté |
 
-La consigne est lue sur le climate : cela marche que votre scheduler règle une température (`climate.set_temperature`) ou un preset (`eco`, `comfort`), car Versatile Thermostat transforme le preset en la consigne que le climate affiche.
+La consigne est lue sur le climate : cela marche que votre planning règle une température ou un preset (`eco`, `comfort`), car Versatile Thermostat transforme le preset en la consigne que le climate affiche.
 
 ## Quand HomeShift agit
 

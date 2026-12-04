@@ -1,11 +1,35 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 (unreleased)
+
+Changes since **2.2.0**.
+
+Requires Home Assistant **2026.11.0** or later and, for the climate schedules, [ha-chauffage](https://github.com/armellarcier/ha-chauffage).
+
+### ⚠️ Upgrade notes
+
+- **Climate schedules move to ha-chauffage.** HomeShift no longer drives [Scheduler](https://github.com/nielsfaber/scheduler-component) schedules by their tags: it activates the ha-chauffage schedule of the day mode and the thermostat mode. Install ha-chauffage, create your schedules there, then fill **Configure → ha-chauffage schedules**. See [Coming from Scheduler](docs/en/schedulers.md#coming-from-scheduler).
+- **Scheduler tags are no longer read.** A Scheduler schedule that sets a climate's temperature, preset or HVAC mode is left as it is, and a repair names it: remove it from *Switches per day mode*, then turn it off or delete it in Scheduler.
+- **Off pauses ha-chauffage.** The *Off* thermostat mode turns off ha-chauffage's **Control** switches and the climates; leaving it activates the schedule and resumes only the thermostats HomeShift paused.
+- **Leave ha-chauffage without activation rules**, or the two would pick the schedule in turn. The options page and the log say so.
+- **Card:** the schedules panel now shows ha-chauffage's week card (`chauffage-programme-card`), and `schedule_entities` lists the thermostats to show (it listed Scheduler switches). The Scheduler card is no longer needed.
+
+### ✨ Features
+
+- **ha-chauffage schedules** (options): a table, per day mode, of the ha-chauffage schedule for heating, cooling and ventilation. It is stored by mode key and schedule id, so renaming either keeps it. `homeshift.refresh_schedulers` applies it again.
+- **Switches per day mode** (options): any switch turned on in its day modes and off in the others (lights, presence simulation, a Scheduler schedule that only moves vanes…).
+- The card's status bar shows the active ha-chauffage schedule next to the day mode.
 
 ### 🐛 Fixes
 
 **Climates**
 - Support the [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) plugin, which provides the auto start/stop switch since Versatile Thermostat 11. The climate is now found on the switch's device, whatever its id, and the ids `_auto_start_stop_enable`, `_auto_start_stop_activation` and `_auto_start_stop` are recognized as well. Names like "Salon auto-start/stop activation" show as "Salon" in the card and the options.
+
+### 🛠️ Development
+
+- The devcontainer is a complete test instance: it installs ha-chauffage, adds simulated climates (a reversible heat pump with fan and vanes, two heaters) and seeds one ha-chauffage schedule per day mode and season, with a *Chauffage* dashboard view.
+- A fresh devcontainer config no longer fails while adding the integrations (`.storage` did not exist yet).
+- The devcontainer installs the requirements Home Assistant needs at its first start, so the UI no longer hangs on a missing module (hassil…) when it lists the services.
 
 ## 2.2.0
 

@@ -11,7 +11,7 @@ HomeShift garde un seul **mode du jour** pour toute la maison, affiché et régl
 | `remote` | Remote | Télétravail |
 | `away` | Away | Absence |
 
-Toutes les 5 minutes, et à l'heure pile pour les changements qu'il peut prévoir, HomeShift lit vos calendriers, choisit le mode, active les [plannings](schedulers.md) de ce mode et coupe les autres. Les [volets](covers.md) et l'[auto start/stop des équipements](climates.md) suivent le mode eux aussi.
+Toutes les 5 minutes, et à l'heure pile pour les changements qu'il peut prévoir, HomeShift lit vos calendriers, choisit le mode, et active le [planning](schedulers.md) ha-chauffage de ce mode. Les [volets](covers.md) et l'[auto start/stop des équipements](climates.md) suivent le mode eux aussi.
 
 ## Comment le mode est choisi
 

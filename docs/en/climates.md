@@ -4,7 +4,7 @@
 
 [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat/blob/main/documentation/en/feature-auto-start-stop.md) can stop a climate that has nothing to do, and restart it when needed. This works for its `over_climate` thermostats, whatever the equipment behind them (heat pump, air conditioner, reversible unit...). Each such thermostat has an auto start/stop switch that turns the feature on or off. Since Versatile Thermostat 11 this switch comes from the [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) plugin: a migrated thermostat keeps its former id, `switch.<thermostat>_enable_auto_start_stop`; a new one gets `switch.<thermostat>_auto_start_stop_enable` (named "auto-start/stop enable"), or `_auto_start_stop_activation` on a French Home Assistant.
 
-HomeShift drives that switch from the climate's **target temperature**. For each thermostat mode you set a **setpoint threshold**: your scheduler's comfort slots (a high temperature in heating, a low one in cooling) keep the climate running, and its eco slots let Versatile Thermostat stop it.
+HomeShift drives that switch from the climate's **target temperature**. For each thermostat mode you set a **setpoint threshold**: the comfort slots of your schedules (a high temperature in heating, a low one in cooling) keep the climate running, and its eco slots let Versatile Thermostat stop it.
 
 | Thermostat mode | Setpoint on the comfort side | Auto start/stop | The climate |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Each climate has its own thresholds. **Edit a climate** changes them and shows t
 
 ### Example
 
-A living room unit that must keep running while the scheduler asks for at least 19° when heating, and for at most 24° when cooling:
+A living room unit that must keep running while its schedule asks for at least 19° when heating, and for at most 24° when cooling:
 
 | Thermostat mode | Threshold | Eco slot (setpoint 17.5°) | Comfort slot (setpoint 20°) |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ A living room unit that must keep running while the scheduler asks for at least 
 | Cooling | `24` | setpoint 28°: **on**, may stop | setpoint 23°: **off**, runs |
 | Ventilation | *(empty)* | not driven | not driven |
 
-The setpoint is read on the climate, so it works whether your scheduler sets a temperature (`climate.set_temperature`) or a preset (`eco`, `comfort`): Versatile Thermostat turns the preset into the setpoint the climate reports.
+The setpoint is read on the climate, so it works whether your schedule sets a temperature or a preset (`eco`, `comfort`): Versatile Thermostat turns the preset into the setpoint the climate reports.
 
 ## When HomeShift acts
 

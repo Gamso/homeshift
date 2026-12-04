@@ -14,7 +14,8 @@ Each page of the dialog is described, with its screenshot, on the page of the fe
 | --- | --- | --- |
 | **Calendars** | The work and holiday calendars | [Day modes → Calendars](day-modes.md#calendars) |
 | **Day mode** | Which mode each kind of day gets, and the calendar keywords of each mode | [Day modes → Mode rules](day-modes.md#mode-rules) |
-| **Schedules** | The scheduler switches of each day mode | [Schedules](schedulers.md#schedules-per-day-mode) |
+| **ha-chauffage schedules** | The ha-chauffage schedule of each day mode and thermostat mode | [Schedules](schedulers.md#schedules-per-day-mode) |
+| **Switches per day mode** | The switches turned on in each day mode | [Schedules → Switches per day mode](schedulers.md#switches-per-day-mode) |
 | **Covers → Cover list** | The covers, each opened and closed every day and/or protected from heat | [Covers → The covers](covers.md#the-covers) |
 | **Covers → Opening and closing times** | When the covers open and close | [Covers → Daily schedule](covers.md#daily-schedule) |
 | **Covers → Heat protection** | When the covers marked for it close against the heat | [Covers → Heat protection](covers.md#heat-protection) |

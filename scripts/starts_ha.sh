@@ -29,17 +29,6 @@ if [ -f ${PWD}/.devcontainer/ui-lovelace.yaml ]; then
 	echo "   ✅ Lovelace dashboard linked"
 fi
 
-# Copy scheduler.storage if it exists
-if [ -f ${PWD}/.devcontainer/scheduler.storage ]; then
-	# Only create .storage directory if it doesn't exist
-	mkdir -p "${PWD}/config/.storage"
-	# Remove old scheduler.storage symlink/file if it exists
-	rm -f ${PWD}/config/.storage/scheduler.storage
-	# Create new symlink
-    ln -s ${PWD}/.devcontainer/scheduler.storage ${PWD}/config/.storage/scheduler.storage
-	echo "   ✅ Scheduler storage linked"
-fi
-
 # Merge calendars configuration if present
 if [ -f ${PWD}/.devcontainer/calendars.yaml ]; then
 	python3 << PYTHON_SCRIPT
@@ -110,7 +99,7 @@ if calendars_config:
                 added_count += 1
                 print(f"   ✓ {cal['title']} calendar added")
 
-    # Add other integrations (like scheduler)
+    # Add other integrations (like ha-chauffage)
     if 'integrations' in calendars_config:
         existing_domains = {(e.get('domain'), e.get('unique_id')) for e in config_entries['data']['entries']}
 
@@ -142,7 +131,8 @@ if calendars_config:
                 print(f"   ✓ {integration['title']} integration added")
 
     if added_count > 0:
-        # Save updated config
+        # Save updated config (a fresh config/ has no .storage yet)
+        os.makedirs(os.path.dirname(config_entries_path), exist_ok=True)
         with open(config_entries_path, 'w') as f:
             json.dump(config_entries, f, indent=2)
         print(f"   ✅ {added_count} integration(s) configured")
@@ -195,97 +185,60 @@ verify_sha256() {
 
 
 echo ""
-echo "📦 Installing scheduler-component..."
-SCHEDULER_COMPONENT_VERSION="v3.3.8"
-SCHEDULER_COMPONENT_URL="https://github.com/nielsfaber/scheduler-component/releases/download/${SCHEDULER_COMPONENT_VERSION}/scheduler.zip"
-# GitHub publishes no digest for this (older) release asset: pin the value the
-# script prints on first install once checked against the release.
-SCHEDULER_COMPONENT_SHA256=""
-
-# Test the manifest, not the folder: a folder left with only __pycache__
-# (an earlier install removed by hand) would otherwise skip the install for
-# good, and Home Assistant would report "Integration 'scheduler' not found".
-if [ ! -f ${PWD}/config/custom_components/scheduler/manifest.json ]; then
-    rm -rf ${PWD}/config/custom_components/scheduler
-    # Install wget and unzip if not available
-    if ! command -v wget &> /dev/null || ! command -v unzip &> /dev/null; then
-        echo "   Installing wget and unzip..."
-        apk add --no-cache wget unzip > /dev/null 2>&1
-    fi
-
-    echo "   Downloading scheduler-component ${SCHEDULER_COMPONENT_VERSION}..."
-    if wget -q ${SCHEDULER_COMPONENT_URL} -O /tmp/scheduler.zip \
-        && verify_sha256 /tmp/scheduler.zip "${SCHEDULER_COMPONENT_SHA256}"; then
-        echo "   Extracting scheduler component..."
-        # Extract to temporary location to handle different ZIP structures
-        SCHEDULER_TEMP="/tmp/scheduler_temp_$$"
-        mkdir -p ${SCHEDULER_TEMP}
-        unzip -q /tmp/scheduler.zip -d ${SCHEDULER_TEMP}
-        rm /tmp/scheduler.zip
-
-        # Check if scheduler folder already exists in extracted files
-        if [ -d ${SCHEDULER_TEMP}/scheduler ]; then
-            # ZIP already contained scheduler directory
-            mv ${SCHEDULER_TEMP}/scheduler ${PWD}/config/custom_components/
-        else
-            # ZIP had files at root level, create scheduler folder and move files
-            mkdir -p ${PWD}/config/custom_components/scheduler
-            mv ${SCHEDULER_TEMP}/* ${PWD}/config/custom_components/scheduler/ 2>/dev/null || true
-        fi
-        rm -rf ${SCHEDULER_TEMP}
-
-        # Verify installation
-        if [ -f ${PWD}/config/custom_components/scheduler/manifest.json ]; then
-            echo "   ✅ Scheduler component installed successfully!"
-            echo "   📁 Location: ${PWD}/config/custom_components/scheduler/"
-        else
-            echo "   ⚠️  Warning: scheduler component extracted but manifest.json not found"
-            echo "   Checking what was extracted..."
-            ls -la ${PWD}/config/custom_components/ || true
-        fi
-    else
-        echo "   ⚠️  Failed to download scheduler component"
-    fi
-else
-    echo "   ✅ Scheduler component already installed"
-    echo "   📁 Location: ${PWD}/config/custom_components/scheduler/"
-    # Verify it's properly installed
-    if [ -f ${PWD}/config/custom_components/scheduler/manifest.json ]; then
-        echo "   ✓ manifest.json found"
-    else
-        echo "   ⚠️  Warning: manifest.json not found in scheduler directory"
-    fi
-fi
+echo "🌡️  Linking the simulated climates (homeshift_sim)..."
+rm -rf ${PWD}/config/custom_components/homeshift_sim
+ln -s ${PWD}/.devcontainer/custom_components/homeshift_sim ${PWD}/config/custom_components/homeshift_sim
+echo "   ✅ homeshift_sim linked"
 
 echo ""
-echo "📦 Installing scheduler-card..."
-SCHEDULER_CARD_VERSION="v4.0.11"
-SCHEDULER_CARD_URL="https://github.com/nielsfaber/scheduler-card/releases/download/${SCHEDULER_CARD_VERSION}/scheduler-card.js"
+echo "📦 Installing ha-chauffage..."
+CHAUFFAGE_VERSION="v0.11.2"
+CHAUFFAGE_URL="https://github.com/armellarcier/ha-chauffage/releases/download/${CHAUFFAGE_VERSION}/ha-chauffage.zip"
 # Digest published by GitHub for this release asset.
-SCHEDULER_CARD_SHA256="11d1ce1e5c78a39f4d84bee8646a34e401b2dcb3a7a49d25bf4dc0a3aa6bd37b"
+CHAUFFAGE_SHA256="691cb5ba5a01f8792cb91901296eb79074ed7b960be93708d26b9ad668050df2"
 
-# Create scheduler-card directory
-mkdir -p ${PWD}/config/www/scheduler-card
-
-if [ ! -f ${PWD}/config/www/scheduler-card/scheduler-card.js ]; then
-    # Install wget if not available
-    if ! command -v wget &> /dev/null; then
-        echo "   Installing wget..."
-        apk add --no-cache wget > /dev/null 2>&1
-    fi
-
-    echo "   Downloading scheduler-card ${SCHEDULER_CARD_VERSION}..."
-    if wget -q ${SCHEDULER_CARD_URL} -O ${PWD}/config/www/scheduler-card/scheduler-card.js \
-        && verify_sha256 ${PWD}/config/www/scheduler-card/scheduler-card.js "${SCHEDULER_CARD_SHA256}"; then
-        echo "   ✅ Scheduler card installed!"
+# The installed version is written next to the integration, so that a new
+# CHAUFFAGE_VERSION replaces it.
+if [ "$(cat ${PWD}/config/custom_components/chauffage/.devcontainer-version 2>/dev/null)" != "${CHAUFFAGE_VERSION}" ]; then
+    rm -rf ${PWD}/config/custom_components/chauffage
+    echo "   Downloading ha-chauffage ${CHAUFFAGE_VERSION}..."
+    if wget -q ${CHAUFFAGE_URL} -O /tmp/ha-chauffage.zip         && verify_sha256 /tmp/ha-chauffage.zip "${CHAUFFAGE_SHA256}"; then
+        CHAUFFAGE_TEMP="/tmp/chauffage_temp_$$"
+        mkdir -p ${CHAUFFAGE_TEMP}
+        unzip -q /tmp/ha-chauffage.zip -d ${CHAUFFAGE_TEMP}
+        rm /tmp/ha-chauffage.zip
+        # The archive holds the integration's files, at its root or in a folder.
+        MANIFEST="$(find ${CHAUFFAGE_TEMP} -name manifest.json -path '*' | head -n 1)"
+        if [ -n "${MANIFEST}" ]; then
+            mv "$(dirname "${MANIFEST}")" ${PWD}/config/custom_components/chauffage
+            echo "${CHAUFFAGE_VERSION}" > ${PWD}/config/custom_components/chauffage/.devcontainer-version
+            echo "   ✅ ha-chauffage ${CHAUFFAGE_VERSION} installed"
+        else
+            echo "   ⚠️  ha-chauffage archive without manifest.json"
+        fi
+        rm -rf ${CHAUFFAGE_TEMP}
     else
-        echo "   ⚠️  Failed to download scheduler card"
+        echo "   ⚠️  Failed to download ha-chauffage"
     fi
 else
-    echo "   ✅ Scheduler card already installed"
+    echo "   ✅ ha-chauffage ${CHAUFFAGE_VERSION} already installed"
+fi
+
+# Its schedules and weeks, on the first start only (ha-chauffage then owns them).
+if [ -f ${PWD}/config/custom_components/chauffage/manifest.json ]; then
+    PYTHONPATH="${PWD}/config:${PYTHONPATH}" python3 ${PWD}/.devcontainer/seed_chauffage.py ${PWD}/config/.storage/chauffage         || echo "   ⚠️  ha-chauffage not seeded"
 fi
 
 echo ""
+echo "📦 Installing the requirements Home Assistant needs at its first start..."
+# And those of the integrations set up at the first start (calendars, analytics...).
+BASE_REQUIREMENTS=$(python3 "${PWD}/.devcontainer/ha_base_requirements.py" analytics hassio infrared radio_frequency local_calendar)
+if pip install -q ${BASE_REQUIREMENTS}; then
+    echo "   ✅ ${BASE_REQUIREMENTS}"
+else
+    echo "   ⚠️  Could not install them: the UI may not load"
+fi
+
 echo "🚀 Starting Home Assistant in the background..."
 
 

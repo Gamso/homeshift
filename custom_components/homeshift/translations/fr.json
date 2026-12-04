@@ -7,7 +7,8 @@
         "menu_options": {
           "calendars": "Calendriers",
           "mapping": "Mode du jour",
-          "schedulers": "Plannings",
+          "schedulers": "Plannings ha-chauffage",
+          "mode_switches": "Interrupteurs par mode du jour",
           "covers_menu": "Volets",
           "heat_pumps": "Auto start/stop des équipements",
           "names": "Noms affichés",
@@ -16,7 +17,8 @@
         "menu_option_descriptions": {
           "calendars": "{calendars}{changed_calendars}",
           "mapping": "Mots-clés : {keywords}{changed_mapping}",
-          "schedulers": "{scheduler_count} plannings assignés{changed_schedulers}",
+          "schedulers": "{chauffage_count} planning(s) choisi(s){changed_schedulers}",
+          "mode_switches": "{scheduler_count} interrupteur(s) assigné(s){changed_mode_switches}",
           "covers_menu": "{cover_count} volet(s) · fermeture ce soir à {close_at}{changed_covers_menu}",
           "heat_pumps": "{heat_pump_count} équipement(s) · un seuil de consigne par mode thermostat{changed_heat_pumps}",
           "names": "{modes} · {thermostat_modes}{changed_names}",
@@ -77,31 +79,70 @@
         "submit": "Terminer"
       },
       "schedulers": {
-        "title": "Plannings",
-        "description": "Les plannings du mode actif sont allumés, ceux de tous les autres modes sont éteints. Ouvrez un mode pour modifier sa liste.\n\nUn planning qui agit sur un climate doit porter le nom de son mode thermostat comme étiquette (scheduler-card, Options → Tags), sinon il tourne quel que soit le mode thermostat. Sans étiquette : **{untagged}**",
+        "title": "Plannings ha-chauffage",
+        "description": "{status}\n\nPour chaque mode du jour, le planning ha-chauffage à activer dans chaque mode thermostat. Laissez un champ vide pour garder le planning actif. En mode thermostat Éteint, HomeShift suspend chaque thermostat programmé par ha-chauffage (son interrupteur Pilotage) et l'éteint ; en sortant d'Éteint, il les reprend.",
+        "sections": {
+          "mode_home": {
+            "name": "{name_home}",
+            "data": {
+              "home_heating": "Chauffage",
+              "home_cooling": "Climatisation",
+              "home_ventilation": "Ventilation"
+            }
+          },
+          "mode_work": {
+            "name": "{name_work}",
+            "data": {
+              "work_heating": "Chauffage",
+              "work_cooling": "Climatisation",
+              "work_ventilation": "Ventilation"
+            }
+          },
+          "mode_remote": {
+            "name": "{name_remote}",
+            "data": {
+              "remote_heating": "Chauffage",
+              "remote_cooling": "Climatisation",
+              "remote_ventilation": "Ventilation"
+            }
+          },
+          "mode_away": {
+            "name": "{name_away}",
+            "data": {
+              "away_heating": "Chauffage",
+              "away_cooling": "Climatisation",
+              "away_ventilation": "Ventilation"
+            }
+          }
+        },
+        "submit": "Valider et revenir au menu"
+      },
+      "mode_switches": {
+        "title": "Interrupteurs par mode du jour",
+        "description": "Les interrupteurs du mode actif sont allumés, ceux de tous les autres modes sont éteints : éclairage, simulation de présence, un planning Scheduler… Ouvrez un mode pour modifier sa liste.\n\nUn planning Scheduler qui règle la température, le préréglage ou le mode HVAC d'un climate n'est pas touché : ha-chauffage programme les climates. Non touchés : **{climate_schedules}**",
         "sections": {
           "mode_home": {
             "name": "{name_home} · {count_home}",
             "data": {
-              "schedulers_home": "Plannings"
+              "schedulers_home": "Interrupteurs"
             }
           },
           "mode_work": {
             "name": "{name_work} · {count_work}",
             "data": {
-              "schedulers_work": "Plannings"
+              "schedulers_work": "Interrupteurs"
             }
           },
           "mode_remote": {
             "name": "{name_remote} · {count_remote}",
             "data": {
-              "schedulers_remote": "Plannings"
+              "schedulers_remote": "Interrupteurs"
             }
           },
           "mode_away": {
             "name": "{name_away} · {count_away}",
             "data": {
-              "schedulers_away": "Plannings"
+              "schedulers_away": "Interrupteurs"
             }
           }
         },
@@ -355,7 +396,8 @@
         "menu_options": {
           "calendars": "Calendriers",
           "mapping": "Mode du jour",
-          "schedulers": "Plannings",
+          "schedulers": "Plannings ha-chauffage",
+          "mode_switches": "Interrupteurs par mode du jour",
           "covers_menu": "Volets",
           "heat_pumps": "Auto start/stop des équipements",
           "names": "Noms affichés",
@@ -364,7 +406,8 @@
         "menu_option_descriptions": {
           "calendars": "{calendars}{changed_calendars}",
           "mapping": "Mots-clés : {keywords}{changed_mapping}",
-          "schedulers": "{scheduler_count} plannings assignés{changed_schedulers}",
+          "schedulers": "{chauffage_count} planning(s) choisi(s){changed_schedulers}",
+          "mode_switches": "{scheduler_count} interrupteur(s) assigné(s){changed_mode_switches}",
           "covers_menu": "{cover_count} volet(s) · fermeture ce soir à {close_at}{changed_covers_menu}",
           "heat_pumps": "{heat_pump_count} équipement(s) · un seuil de consigne par mode thermostat{changed_heat_pumps}",
           "names": "{modes} · {thermostat_modes}{changed_names}",
@@ -425,31 +468,70 @@
         "submit": "Valider et revenir au menu"
       },
       "schedulers": {
-        "title": "Plannings",
-        "description": "Les plannings du mode actif sont allumés, ceux de tous les autres modes sont éteints. Ouvrez un mode pour modifier sa liste.\n\nUn planning qui agit sur un climate doit porter le nom de son mode thermostat comme étiquette (scheduler-card, Options → Tags), sinon il tourne quel que soit le mode thermostat. Sans étiquette : **{untagged}**",
+        "title": "Plannings ha-chauffage",
+        "description": "{status}\n\nPour chaque mode du jour, le planning ha-chauffage à activer dans chaque mode thermostat. Laissez un champ vide pour garder le planning actif. En mode thermostat Éteint, HomeShift suspend chaque thermostat programmé par ha-chauffage (son interrupteur Pilotage) et l'éteint ; en sortant d'Éteint, il les reprend.",
+        "sections": {
+          "mode_home": {
+            "name": "{name_home}",
+            "data": {
+              "home_heating": "Chauffage",
+              "home_cooling": "Climatisation",
+              "home_ventilation": "Ventilation"
+            }
+          },
+          "mode_work": {
+            "name": "{name_work}",
+            "data": {
+              "work_heating": "Chauffage",
+              "work_cooling": "Climatisation",
+              "work_ventilation": "Ventilation"
+            }
+          },
+          "mode_remote": {
+            "name": "{name_remote}",
+            "data": {
+              "remote_heating": "Chauffage",
+              "remote_cooling": "Climatisation",
+              "remote_ventilation": "Ventilation"
+            }
+          },
+          "mode_away": {
+            "name": "{name_away}",
+            "data": {
+              "away_heating": "Chauffage",
+              "away_cooling": "Climatisation",
+              "away_ventilation": "Ventilation"
+            }
+          }
+        },
+        "submit": "Valider et revenir au menu"
+      },
+      "mode_switches": {
+        "title": "Interrupteurs par mode du jour",
+        "description": "Les interrupteurs du mode actif sont allumés, ceux de tous les autres modes sont éteints : éclairage, simulation de présence, un planning Scheduler… Ouvrez un mode pour modifier sa liste.\n\nUn planning Scheduler qui règle la température, le préréglage ou le mode HVAC d'un climate n'est pas touché : ha-chauffage programme les climates. Non touchés : **{climate_schedules}**",
         "sections": {
           "mode_home": {
             "name": "{name_home} · {count_home}",
             "data": {
-              "schedulers_home": "Plannings"
+              "schedulers_home": "Interrupteurs"
             }
           },
           "mode_work": {
             "name": "{name_work} · {count_work}",
             "data": {
-              "schedulers_work": "Plannings"
+              "schedulers_work": "Interrupteurs"
             }
           },
           "mode_remote": {
             "name": "{name_remote} · {count_remote}",
             "data": {
-              "schedulers_remote": "Plannings"
+              "schedulers_remote": "Interrupteurs"
             }
           },
           "mode_away": {
             "name": "{name_away} · {count_away}",
             "data": {
-              "schedulers_away": "Plannings"
+              "schedulers_away": "Interrupteurs"
             }
           }
         },
@@ -762,7 +844,7 @@
   "services": {
     "refresh_schedulers": {
       "name": "Rafraîchir les plannings",
-      "description": "Rafraîchir l'état des plannings selon le mode du jour et le mode thermostat courants"
+      "description": "Réapplique le mode du jour et le mode thermostat courants : active le planning ha-chauffage et bascule les interrupteurs par mode du jour."
     },
     "sync_calendar": {
       "name": "Synchroniser le Calendrier",
@@ -814,6 +896,12 @@
     },
     "not_loaded": {
       "message": "HomeShift n'est pas chargé : configurez-le, ou attendez la fin de son chargement, puis réessayez."
+    }
+  },
+  "issues": {
+    "scheduler_climates": {
+      "title": "Plannings Scheduler que HomeShift ne pilote plus",
+      "description": "HomeShift programme désormais les climates avec ha-chauffage, et n'allume ni n'éteint plus les plannings Scheduler qui règlent la température, le préréglage ou le mode HVAC d'un climate : **{schedules}**.\n\n1. Recréez leurs semaines dans ha-chauffage, un planning par mode du jour et mode thermostat.\n2. Dans les options de HomeShift, **Plannings ha-chauffage**, choisissez le planning de chaque mode du jour et mode thermostat.\n3. Retirez ces plannings des **Interrupteurs par mode du jour**, puis éteignez-les ou supprimez-les dans Scheduler."
     }
   }
 }

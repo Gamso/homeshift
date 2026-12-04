@@ -73,19 +73,9 @@
   },
   "schedule": {
     "title": "Plannings",
-    "empty": "Aucune planification pour {mode}",
-    "on": "Allumé",
-    "off": "Éteint",
-    "edit": "Modifier les planifications",
-    "back": "Retour aux frises",
-    "active_mode": "Mode du jour actuel",
-    "next_run": "Prochain lancement",
-    "days": "Jours",
-    "note_active": "Mode du jour actuel : ses plannings sont appliqués",
-    "note_inactive": "Mode non actif : ses plannings sont coupés",
-    "toggle_failed": "Impossible de basculer le planning : {error}",
-    "unavailable": "indisponible",
-    "axis_hour": "{hour}h"
+    "note_active": "Planning appliqué par ha-chauffage : {schedule}",
+    "missing": "La carte d'ha-chauffage ne peut pas s'afficher : installez et configurez ha-chauffage, et programmez un thermostat.",
+    "loading": "Chargement…"
   },
   "editor": {
     "name": "Nom",
@@ -105,8 +95,8 @@
     "cover_entity": "Entité volet (ancienne option, prioritaire sur les boutons)",
     "covers_left_open_entity": "Entité volets non fermés",
     "covers_inhibited_entity": "Entité volets en pause",
-    "show_schedules": "Panneau des plannings (intégration Scheduler)",
-    "schedule_entities": "Panneau des plannings : seulement ces entités (toutes si vide)",
+    "show_schedules": "Panneau des plannings (ha-chauffage)",
+    "schedule_entities": "Panneau des plannings : seulement ces thermostats (ceux programmés par ha-chauffage si vide)",
     "auto_start_stop_entity": "Entité auto start/stop des équipements"
   },
   "preview": {

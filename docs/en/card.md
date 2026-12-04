@@ -94,15 +94,9 @@ Chips appear at the bottom while something needs attention: heat protection keep
 
 ![The schedules panel](../images/card/en/schedules.png)
 
-With the [Scheduler integration](schedulers.md), a **Schedules** bar at the foot of the card names the current day mode. Tap it to slide a panel up over the card:
+With [ha-chauffage](schedulers.md), a **Schedules** bar at the foot of the card names the current day mode and the schedule ha-chauffage runs. Tap it to slide a panel up over the card: it shows ha-chauffage's own week card, with a tab per schedule (the active one marked), the weeks of the thermostats, their history, and the editing of the slots. HomeShift picks the active schedule from the day mode and the thermostat mode (see [Schedules](schedulers.md)).
 
-- one tab per day mode, a dot marking the current one, and a line telling whether the shown mode's schedules are applied or off;
-- the 24 h timelines of the schedules tagged with that mode, by room with the temperature measured there, heating first, then cooling;
-- a line marking the current time; a disabled schedule stays readable, hatched and dimmed;
-- a switch per row, ticked when the schedule runs (orange for heating, blue for cooling) and crossed when it is off. Turning a room's cooling on turns its heating off, and the other way round;
-- a pencil that swaps the timelines for the [scheduler-card](https://github.com/nielsfaber/scheduler-card) list of the tab, to add and edit schedules.
-
-Tap the bar again, or press Escape, to fold the panel. Tag each schedule with the **name of its day mode** (scheduler-card editor, **Options → Tags**): the bar only appears once a schedule carries such a tag.
+Tap the bar again, or press Escape, to fold the panel. The bar appears once ha-chauffage is set up (its `select.chauffage_schedule` exists).
 
 ## Options
 
@@ -121,7 +115,7 @@ schedule_entities:
 | --- | --- | --- |
 | `name` | `Thermostat` | Title of the header |
 | `show_schedules` | `true` | `false` hides the schedules panel |
-| `schedule_entities` | *(all)* | Only the schedules acting on these entities, in the panel |
+| `schedule_entities` | *(all)* | The thermostats ha-chauffage's card shows in the panel; empty: those ha-chauffage schedules |
 | `day_mode_entity` | `select.homeshift_day_mode` | Day mode |
 | `thermostat_mode_entity` | `select.homeshift_thermostat_mode` | Thermostat mode |
 | `override_duration_entity` | `number.homeshift_override_duration` | Keep my manual choice |

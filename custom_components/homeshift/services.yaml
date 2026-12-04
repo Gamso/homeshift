@@ -1,6 +1,6 @@
 refresh_schedulers:
-  name: Refresh Schedulers
-  description: Refresh scheduler states based on current day mode and thermostat mode
+  name: Refresh schedules
+  description: Apply the current day mode and thermostat mode again (ha-chauffage schedule, switches per day mode)
   fields: {}
 
 sync_calendar:

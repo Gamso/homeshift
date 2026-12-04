@@ -19,16 +19,16 @@ A Home Assistant integration that runs your home from your calendar: it picks th
 | | |
 | --- | --- |
 | 📅 **Day mode from the calendar** | Work days, weekends, public holidays and calendar events ("Remote", "Vacation") each give a mode. Half-day events, early switch before an event, manual override with a timeout, an Away mode that freezes everything. → [Day modes](docs/en/day-modes.md) |
-| 🗓️ **Schedules per mode** | The [Scheduler](https://github.com/nielsfaber/scheduler-component) switches of the current day mode run, the others stop. A thermostat mode (Off, Heating, Cooling, Ventilation) picks the heating or cooling schedules and drives the climates. → [Schedules](docs/en/schedulers.md) |
+| 🗓️ **Schedules per mode** | The day mode and the thermostat mode (Off, Heating, Cooling, Ventilation) pick the [ha-chauffage](https://github.com/armellarcier/ha-chauffage) schedule that runs; Off pauses ha-chauffage and turns the climates off. Switches can follow the day mode too. → [Schedules](docs/en/schedulers.md) |
 | 🪟 **Covers** | Daily open (per day mode, fixed time or sunrise) and close (at a sun elevation), window sensors that keep a cover up, My positions, open/close on demand, pause chosen covers, close against the heat (temperature or forecast). → [Covers](docs/en/covers.md) |
 | ♨️ **Climate auto start/stop** | Turns Versatile Thermostat's auto start/stop off while a climate's setpoint is on the comfort side of a threshold you set for each thermostat mode (heat pump, air conditioner...), so it keeps running when you need it. → [Climate auto start/stop](docs/en/climates.md) |
-| 🖥️ **Dashboard card** | Bundled with the integration, nothing to install: modes, covers, climates and a 24 h view of the schedules. → [The card](docs/en/card.md) |
+| 🖥️ **Dashboard card** | Bundled with the integration, nothing to install: modes, covers, climates and ha-chauffage's week card. → [The card](docs/en/card.md) |
 
 ## Requirements
 
 - **Home Assistant 2026.11** or newer
 - A **calendar** with your work or schedule events, and a **calendar** of public holidays
-- Optional: the [Scheduler integration](https://github.com/nielsfaber/scheduler-component) for the schedules, [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) for the climate auto start/stop
+- Optional: [ha-chauffage](https://github.com/armellarcier/ha-chauffage) for the schedules, [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) for the climate auto start/stop
 
 ## Installation
 
@@ -62,7 +62,7 @@ HomeShift starts at once: it reads the calendar every 5 minutes (and on time for
 | --- | --- |
 | [Configuration](docs/en/configuration.md) | The options dialog and every parameter |
 | [Day modes](docs/en/day-modes.md) | How the mode is chosen, calendar outages, half-day events, early switch, manual override |
-| [Schedules](docs/en/schedulers.md) | Scheduler switches per day mode, thermostat tags, climates |
+| [Schedules](docs/en/schedulers.md) | ha-chauffage schedules per day mode and thermostat mode, switches per day mode, coming from Scheduler |
 | [Covers](docs/en/covers.md) | Daily open and close, window sensors, My positions, pause, heat protection |
 | [Climate auto start/stop](docs/en/climates.md) | Auto start/stop of Versatile Thermostat climates by setpoint threshold |
 | [The card](docs/en/card.md) | What the card shows, and its options |

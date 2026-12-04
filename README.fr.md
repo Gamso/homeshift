@@ -19,16 +19,16 @@ Une intégration Home Assistant qui pilote la maison depuis votre agenda : elle 
 | | |
 | --- | --- |
 | 📅 **Mode du jour selon l'agenda** | Jours ouvrés, week-ends, jours fériés et événements du calendrier (« Télétravail », « Vacances ») donnent chacun un mode. Événements d'une demi-journée, bascule anticipée avant un événement, choix manuel conservé un temps, mode Absence qui fige tout. → [Modes du jour](docs/fr/day-modes.md) |
-| 🗓️ **Plannings par mode** | Les interrupteurs [Scheduler](https://github.com/nielsfaber/scheduler-component) du mode du jour tournent, les autres s'arrêtent. Un mode thermostat (Éteint, Chauffage, Climatisation, Ventilation) choisit les plannings de chauffage ou de climatisation et pilote les climatiseurs. → [Plannings](docs/fr/schedulers.md) |
+| 🗓️ **Plannings par mode** | Le mode du jour et le mode thermostat (Éteint, Chauffage, Climatisation, Ventilation) choisissent le planning [ha-chauffage](https://github.com/armellarcier/ha-chauffage) qui tourne ; Éteint suspend ha-chauffage et éteint les équipements. Des interrupteurs peuvent aussi suivre le mode du jour. → [Plannings](docs/fr/schedulers.md) |
 | 🪟 **Volets** | Ouverture quotidienne (par mode du jour, heure fixe ou lever du soleil) et fermeture (à une élévation du soleil), capteurs de fenêtre qui laissent un volet ouvert, positions My, ouverture et fermeture à la demande, mise en pause de volets choisis, fermeture contre la chaleur (température ou prévisions). → [Volets](docs/fr/covers.md) |
 | ♨️ **Auto start/stop des équipements** | Coupe l'auto start/stop de Versatile Thermostat tant que la consigne d'un équipement est du côté confort d'un seuil réglé pour chaque mode thermostat (pompe à chaleur, climatiseur...), pour qu'il tourne quand vous en avez besoin. → [Auto start/stop](docs/fr/climates.md) |
-| 🖥️ **Carte de tableau de bord** | Livrée avec l'intégration, rien à installer : modes, volets, équipements et vue sur 24 h des plannings. → [La carte](docs/fr/card.md) |
+| 🖥️ **Carte de tableau de bord** | Livrée avec l'intégration, rien à installer : modes, volets, équipements et la carte des semaines d'ha-chauffage. → [La carte](docs/fr/card.md) |
 
 ## Prérequis
 
 - **Home Assistant 2026.11** ou plus récent
 - Un **calendrier** avec vos événements de travail ou d'agenda, et un **calendrier** des jours fériés
-- En option : l'[intégration Scheduler](https://github.com/nielsfaber/scheduler-component) pour les plannings, [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) pour l'auto start/stop des équipements
+- En option : [ha-chauffage](https://github.com/armellarcier/ha-chauffage) pour les plannings, [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) pour l'auto start/stop des équipements
 
 ## Installation
 
@@ -62,7 +62,7 @@ HomeShift démarre aussitôt : il lit le calendrier toutes les 5 minutes (et à 
 | --- | --- |
 | [Configuration](docs/fr/configuration.md) | La fenêtre d'options et chaque paramètre |
 | [Modes du jour](docs/fr/day-modes.md) | Le choix du mode, les pannes de calendrier, les demi-journées, la bascule anticipée, le choix manuel |
-| [Plannings](docs/fr/schedulers.md) | Interrupteurs Scheduler par mode du jour, étiquettes thermostat, climatiseurs |
+| [Plannings](docs/fr/schedulers.md) | Plannings ha-chauffage par mode du jour et mode thermostat, interrupteurs par mode du jour, venir de Scheduler |
 | [Volets](docs/fr/covers.md) | Ouverture et fermeture quotidiennes, capteurs de fenêtre, positions My, pause, protection contre la chaleur |
 | [Auto start/stop des équipements](docs/fr/climates.md) | Auto start/stop des équipements Versatile Thermostat selon un seuil de consigne |
 | [La carte](docs/fr/card.md) | Ce que montre la carte, et ses options |

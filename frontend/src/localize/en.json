@@ -73,19 +73,9 @@
   },
   "schedule": {
     "title": "Schedules",
-    "empty": "No schedule for {mode}",
-    "on": "On",
-    "off": "Off",
-    "edit": "Edit schedules",
-    "back": "Back to timelines",
-    "active_mode": "Current day mode",
-    "next_run": "Next run",
-    "days": "Days",
-    "note_active": "Current day mode: its schedules are applied",
-    "note_inactive": "Not the current day mode: its schedules are off",
-    "toggle_failed": "Could not switch the schedule: {error}",
-    "unavailable": "unavailable",
-    "axis_hour": "{hour}:00"
+    "note_active": "Schedule run by ha-chauffage: {schedule}",
+    "missing": "ha-chauffage's card cannot be shown: install and set up ha-chauffage, and schedule a thermostat.",
+    "loading": "Loading…"
   },
   "editor": {
     "name": "Name",
@@ -105,8 +95,8 @@
     "cover_entity": "Cover Entity (legacy, overrides the buttons)",
     "covers_left_open_entity": "Covers Left Open Entity",
     "covers_inhibited_entity": "Paused covers entity",
-    "show_schedules": "Schedules panel (Scheduler integration)",
-    "schedule_entities": "Schedules panel: only these entities (all when empty)",
+    "show_schedules": "Schedules panel (ha-chauffage)",
+    "schedule_entities": "Schedules panel: only these thermostats (those ha-chauffage schedules if empty)",
     "auto_start_stop_entity": "Climate auto start/stop entity"
   },
   "preview": {

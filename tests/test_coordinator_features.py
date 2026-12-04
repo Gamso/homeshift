@@ -475,220 +475,165 @@ class TestSchedulerRefresh:
             for c in on_calls
         )
 
-    def _make_tagged_state(self, tags: list[str]) -> MagicMock:
-        """Return a mock state with the given scheduler tags."""
-        state = MagicMock()
-        state.attributes = {"tags": tags}
-        return state
-
-    async def test_thermostat_heating_disables_cooling_scheduler(self):
-        """When thermostat=Chauffage, scheduler tagged Climatisation is force-disabled
-        even if it belongs to the active day mode."""
-        # day_mode = Travail → all 3 schedulers are candidates for ON
-        # Only the one tagged Climatisation should be forced OFF.
-        schedulers = {
-            "work": [
-                "switch.sched_clim",  # tagged Climatisation
-                "switch.sched_chauffage",  # tagged Chauffage
-                "switch.sched_volet",  # tagged Travail only (no thermostat tag)
-            ],
-        }
-        hass = make_mock_hass()
-        hass.services.async_call = AsyncMock()
-
-        def _get_state(entity_id):
-            tags_map = {
-                "switch.sched_clim": ["Climatisation", "Travail"],
-                "switch.sched_chauffage": ["Chauffage", "Travail"],
-                "switch.sched_volet": ["Travail"],
-            }
-            return self._make_tagged_state(tags_map.get(entity_id, []))
-
-        hass.states.get.side_effect = _get_state
-
-        coordinator = HomeShiftCoordinator(hass, make_mock_entry(schedulers_per_mode=schedulers))
-        set_day_mode(coordinator, "Travail")
-        await coordinator.async_set_thermostat_mode("Chauffage")
-        hass.services.async_call.reset_mock()
-
-        await coordinator.async_refresh_schedulers()
-
-        calls = hass.services.async_call.call_args_list
-        on_calls = [c for c in calls if c.args[1] == "turn_on"]
-        off_calls = [c for c in calls if c.args[1] == "turn_off"]
-
-        turned_on = set(on_calls[0].args[2]["entity_id"]) if on_calls else set()
-        turned_off = set(off_calls[0].args[2]["entity_id"]) if off_calls else set()
-
-        assert "switch.sched_clim" not in turned_on, "Climatisation scheduler must NOT be ON when thermostat=Chauffage"
-        assert "switch.sched_chauffage" in turned_on, "Chauffage scheduler must be ON"
-        assert "switch.sched_volet" in turned_on, "Non-thermostat scheduler must be ON (day mode)"
-        assert "switch.sched_clim" in turned_off, "Climatisation scheduler must be force-disabled"
-
-    async def test_thermostat_off_disables_all_thermostat_tagged_schedulers(self):
-        """When thermostat=Eteint, all schedulers with any thermostat tag are disabled."""
-        schedulers = {
-            "work": [
-                "switch.sched_clim",
-                "switch.sched_chauffage",
-                "switch.sched_volet",
-            ],
-        }
-        hass = make_mock_hass()
-        hass.services.async_call = AsyncMock()
-
-        def _get_state(entity_id):
-            tags_map = {
-                "switch.sched_clim": ["Climatisation", "Travail"],
-                "switch.sched_chauffage": ["Chauffage", "Travail"],
-                "switch.sched_volet": ["Travail"],
-            }
-            return self._make_tagged_state(tags_map.get(entity_id, []))
-
-        hass.states.get.side_effect = _get_state
-
-        coordinator = HomeShiftCoordinator(hass, make_mock_entry(schedulers_per_mode=schedulers))
-        set_day_mode(coordinator, "Travail")
-        await coordinator.async_set_thermostat_mode("off")
-        hass.services.async_call.reset_mock()
-
-        await coordinator.async_refresh_schedulers()
-
-        calls = hass.services.async_call.call_args_list
-        on_calls = [c for c in calls if c.args[1] == "turn_on"]
-        off_calls = [c for c in calls if c.args[1] == "turn_off"]
-
-        turned_on = set(on_calls[0].args[2]["entity_id"]) if on_calls else set()
-        turned_off = set(off_calls[0].args[2]["entity_id"]) if off_calls else set()
-
-        assert "switch.sched_clim" not in turned_on
-        assert "switch.sched_chauffage" not in turned_on
-        assert "switch.sched_volet" in turned_on, "Non-thermostat scheduler must stay ON"
-        assert "switch.sched_clim" in turned_off
-        assert "switch.sched_chauffage" in turned_off
-
-    async def test_no_thermostat_tag_scheduler_follows_day_mode_only(self):
-        """A scheduler with no thermostat tag always follows day-mode rules regardless of
-        the active thermostat mode."""
-        schedulers = {
-            "work": ["switch.sched_presence"],
-            "remote": ["switch.sched_teletravail"],
-        }
-        hass = make_mock_hass()
-        hass.services.async_call = AsyncMock()
-
-        # Both schedulers have no thermostat tags
-        hass.states.get.side_effect = lambda _: self._make_tagged_state([])
-
-        coordinator = HomeShiftCoordinator(hass, make_mock_entry(schedulers_per_mode=schedulers))
-        set_day_mode(coordinator, "Travail")
-        await coordinator.async_set_thermostat_mode("Chauffage")
-        hass.services.async_call.reset_mock()
-
-        await coordinator.async_refresh_schedulers()
-
-        calls = hass.services.async_call.call_args_list
-        on_calls = [c for c in calls if c.args[1] == "turn_on"]
-        turned_on = set(on_calls[0].args[2]["entity_id"]) if on_calls else set()
-
-        assert "switch.sched_presence" in turned_on
-
-    def _climate_hass(self, states: dict[str, MagicMock]) -> MagicMock:
-        """Mock hass whose states come from `states` (anything else: no tags)."""
-        hass = make_mock_hass()
-        hass.services.async_call = AsyncMock()
-        hass.services.has_service = MagicMock(return_value=True)
-        hass.states.get.side_effect = lambda entity_id: states.get(
-            entity_id, self._make_tagged_state([])
-        )
-        return hass
-
-    @staticmethod
-    def _scheduler(tags: list[str], climates: list[str]) -> MagicMock:
-        state = MagicMock()
-        state.attributes = {"tags": tags, "entities": climates}
-        return state
-
-    @staticmethod
-    def _climate(hvac: str, modes=("off", "heat", "cool", "fan_only")) -> MagicMock:
-        state = MagicMock()
-        state.state = hvac
-        state.attributes = {"hvac_modes": list(modes)}
-        return state
-
-    @staticmethod
-    def _hvac_calls(hass) -> dict[str, str]:
-        return {
-            c.args[2]["entity_id"]: c.args[2]["hvac_mode"]
-            for c in hass.services.async_call.call_args_list
-            if c.args[:2] == ("climate", "set_hvac_mode")
-        }
-
-    async def test_thermostat_off_turns_off_a_cooling_heat_pump(self):
-        """Picking Off turns off the heat pump a cooling scheduler drives."""
-        hass = self._climate_hass({
-            "switch.sched_clim": self._scheduler(["Climatisation"], ["climate.pac"]),
-            "climate.pac": self._climate("cool"),
-        })
+    async def test_a_scheduler_schedule_driving_a_climate_is_left_alone(self):
+        """ha-chauffage schedules the climates: a Scheduler schedule setting one is not switched."""
+        heating = MagicMock()
+        heating.attributes = {"actions": [{"service": "climate.set_temperature", "data": {"temperature": 19}}]}
+        vanes = MagicMock()
+        vanes.attributes = {"actions": [{"service": "climate.set_swing_horizontal_mode"}]}
+        hass = self._hass()
+        hass.states.get.side_effect = {"switch.heating": heating, "switch.vanes": vanes}.get
         coordinator = HomeShiftCoordinator(
-            hass, make_mock_entry(schedulers_per_mode={"work": ["switch.sched_clim"]})
+            hass, make_mock_entry(schedulers_per_mode={"work": ["switch.heating", "switch.vanes"], "home": []})
         )
         set_day_mode(coordinator, "Travail")
 
-        await coordinator.async_set_thermostat_mode("Eteint")
+        with patch("custom_components.homeshift.coordinator.ir") as ir_mock:
+            await coordinator.async_refresh_schedulers()
 
-        assert self._hvac_calls(hass) == {"climate.pac": "off"}
-        assert not any(
-            c.args[0] == "scheduler" for c in hass.services.async_call.call_args_list
+        switched = [entity for c in hass.services.async_call.call_args_list for entity in c.args[2]["entity_id"]]
+        assert switched == ["switch.vanes"]
+        ir_mock.async_create_issue.assert_called_once()
+        assert ir_mock.async_create_issue.call_args.kwargs["translation_placeholders"] == {"schedules": "switch.heating"}
+
+
+# ---------------------------------------------------------------------------
+# ha-chauffage
+# ---------------------------------------------------------------------------
+
+_CONTROL = {"climate.salon": "switch.salon_pilotage", "climate.bureau": "switch.bureau_pilotage"}
+_TABLE = {
+    "work": {"heating": "travail_hiver", "cooling": "travail_ete"},
+    "home": {"heating": "maison_hiver"},
+}
+
+
+class TestChauffage:
+    """HomeShift activates ha-chauffage's schedule, and pauses it in the Off thermostat mode."""
+
+    def _setup(self, states: dict | None = None, active: str = "normal", rules_choice=None, loaded=True):
+        hass = make_mock_hass()
+        hass.services.async_call = AsyncMock()
+        hass.services.has_service = MagicMock(return_value=loaded)
+        all_states = {
+            "switch.salon_pilotage": _switch("on"),
+            "switch.bureau_pilotage": _switch("on"),
+            "climate.salon": _climate("heat"),
+            "climate.bureau": _climate("heat"),
+        } | (states or {})
+        hass.states.get.side_effect = all_states.get
+        coordinator = HomeShiftCoordinator(hass, make_mock_entry(chauffage_schedules=_TABLE))
+        coordinator._store = MagicMock(async_save=AsyncMock())
+        info = {"schedules": [], "active_schedule": active, "rules_choice": rules_choice, "default_schedule": None}
+        patches = (
+            patch("custom_components.homeshift.coordinator.control_switches", return_value=dict(_CONTROL)),
+            patch("custom_components.homeshift.coordinator.async_get_schedules", AsyncMock(return_value=info)),
         )
+        for p in patches:
+            p.start()
+        self._patches = patches
+        return hass, coordinator
 
-    async def test_thermostat_heating_switches_climates_and_applies_current_slot(self):
-        """Heating sets heat on the heating climates, turns off the cooling-only
-        ones and runs the enabled heating scheduler's current slot."""
-        hass = self._climate_hass({
-            "switch.sched_chauffage": self._scheduler(["Chauffage"], ["climate.pac"]),
-            "switch.sched_clim": self._scheduler(
-                ["Climatisation"], ["climate.pac", "climate.split"]
-            ),
-            "switch.sched_chauffage_maison": self._scheduler(["Chauffage"], []),
-            "climate.pac": self._climate("cool"),
-            "climate.split": self._climate("cool"),
-        })
-        schedulers = {
-            "work": ["switch.sched_chauffage", "switch.sched_clim"],
-            "home": ["switch.sched_chauffage_maison"],
-        }
-        coordinator = HomeShiftCoordinator(hass, make_mock_entry(schedulers_per_mode=schedulers))
+    def teardown_method(self):
+        for p in getattr(self, "_patches", ()):
+            p.stop()
+
+    @staticmethod
+    def _calls(hass, domain, service):
+        return [c.args[2] for c in hass.services.async_call.call_args_list if c.args[:2] == (domain, service)]
+
+    async def test_the_day_mode_and_thermostat_mode_pick_the_schedule(self):
+        hass, coordinator = self._setup()
         set_day_mode(coordinator, "Travail")
+        await coordinator.async_set_thermostat_mode("Climatisation")
+        assert self._calls(hass, "chauffage", "activate_schedule") == [{"schedule": "travail_ete"}]
 
+    async def test_a_day_mode_change_activates_its_schedule(self):
+        hass, coordinator = self._setup()
+        coordinator._thermostat_mode = "Chauffage"
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 3, 12, 9, 0, 0)
+            await coordinator.async_set_day_mode("Maison")
+        assert self._calls(hass, "chauffage", "activate_schedule") == [{"schedule": "maison_hiver"}]
+
+    async def test_the_active_schedule_is_not_activated_again(self):
+        hass, coordinator = self._setup(active="travail_hiver")
+        set_day_mode(coordinator, "Travail")
         await coordinator.async_set_thermostat_mode("Chauffage")
+        assert self._calls(hass, "chauffage", "activate_schedule") == []
 
-        assert self._hvac_calls(hass) == {"climate.pac": "heat", "climate.split": "off"}
-        run_calls = [
-            c.args[2]["entity_id"]
-            for c in hass.services.async_call.call_args_list
-            if c.args[:2] == ("scheduler", "run_action")
-        ]
-        assert run_calls == ["switch.sched_chauffage"]
-
-    async def test_thermostat_skips_climates_already_set_unsupported_or_unavailable(self):
-        """No command for a climate already in the mode, lacking it, or unavailable."""
-        hass = self._climate_hass({
-            "switch.sched_ventil": self._scheduler(
-                ["Ventilation"], ["climate.done", "climate.no_fan", "climate.gone"]
-            ),
-            "climate.done": self._climate("fan_only"),
-            "climate.no_fan": self._climate("heat", modes=("off", "heat")),
-            "climate.gone": self._climate("unavailable"),
-        })
-        coordinator = HomeShiftCoordinator(
-            hass, make_mock_entry(schedulers_per_mode={"work": ["switch.sched_ventil"]})
-        )
-        set_day_mode(coordinator, "Travail")
-
+    async def test_an_empty_cell_keeps_the_active_schedule(self):
+        hass, coordinator = self._setup()
+        set_day_mode(coordinator, "Maison")
         await coordinator.async_set_thermostat_mode("Ventilation")
+        assert self._calls(hass, "chauffage", "activate_schedule") == []
 
-        assert self._hvac_calls(hass) == {}
+    async def test_activation_rules_do_not_stop_homeshift(self):
+        hass, coordinator = self._setup(rules_choice="tempo")
+        set_day_mode(coordinator, "Travail")
+        await coordinator.async_set_thermostat_mode("Chauffage")
+        assert self._calls(hass, "chauffage", "activate_schedule") == [{"schedule": "travail_hiver"}]
+
+    async def test_off_pauses_the_thermostats_and_turns_them_off(self):
+        hass, coordinator = self._setup()
+        set_day_mode(coordinator, "Travail")
+        await coordinator.async_set_thermostat_mode("Eteint")
+        assert self._calls(hass, "switch", "turn_off") == [
+            {"entity_id": ["switch.bureau_pilotage", "switch.salon_pilotage"]}
+        ]
+        assert [c["entity_id"] for c in self._calls(hass, "climate", "set_hvac_mode")] == ["climate.bureau", "climate.salon"]
+        assert self._calls(hass, "chauffage", "activate_schedule") == []
+        assert coordinator._chauffage_paused == ["switch.bureau_pilotage", "switch.salon_pilotage"]
+        saved = coordinator._store.async_save.call_args[0][0]
+        assert saved["chauffage_paused"] == ["switch.bureau_pilotage", "switch.salon_pilotage"]
+
+    async def test_leaving_off_activates_then_resumes_only_what_homeshift_paused(self):
+        hass, coordinator = self._setup(
+            {"switch.salon_pilotage": _switch("off"), "switch.bureau_pilotage": _switch("off")}
+        )
+        coordinator._thermostat_mode = "Eteint"
+        coordinator._chauffage_paused = ["switch.salon_pilotage"]  # the bureau was paused by hand
+        set_day_mode(coordinator, "Travail")
+
+        await coordinator.async_set_thermostat_mode("Chauffage")
+
+        services = [c.args[:2] for c in hass.services.async_call.call_args_list]
+        assert services.index(("chauffage", "activate_schedule")) < services.index(("switch", "turn_on"))
+        assert self._calls(hass, "switch", "turn_on") == [{"entity_id": ["switch.salon_pilotage"]}]
+        assert coordinator._chauffage_paused == []
+
+    async def test_the_paused_thermostats_survive_a_restart(self):
+        hass, coordinator = self._setup()
+        coordinator._store = MagicMock(async_load=AsyncMock(return_value={"chauffage_paused": ["switch.salon_pilotage"]}))
+        await coordinator.async_restore_state()
+        assert coordinator._chauffage_paused == ["switch.salon_pilotage"]
+
+    async def test_without_ha_chauffage_nothing_is_called(self):
+        hass, coordinator = self._setup(loaded=False)
+        set_day_mode(coordinator, "Travail")
+        await coordinator.async_set_thermostat_mode("Eteint")
+        assert self._calls(hass, "switch", "turn_off") == []
+        assert self._calls(hass, "climate", "set_hvac_mode") == []
+
+    async def test_an_unavailable_or_off_climate_is_not_set(self):
+        hass, coordinator = self._setup({"climate.salon": _climate("off"), "climate.bureau": _climate("unavailable")})
+        set_day_mode(coordinator, "Travail")
+        await coordinator.async_set_thermostat_mode("Eteint")
+        assert self._calls(hass, "climate", "set_hvac_mode") == []
+
+
+def _switch(state: str) -> MagicMock:
+    mock = MagicMock()
+    mock.state = state
+    mock.attributes = {}
+    return mock
+
+
+def _climate(hvac: str) -> MagicMock:
+    mock = MagicMock()
+    mock.state = hvac
+    mock.attributes = {"hvac_modes": ["off", "heat", "cool", "fan_only"]}
+    return mock
 
 
 # ---------------------------------------------------------------------------

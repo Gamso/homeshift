@@ -44,7 +44,7 @@ The card is documented for users in [The card](card.md).
 
 ## Devcontainer
 
-**Dev Containers: Reopen in Container** in VS Code builds the card, then starts a Home Assistant on http://localhost:8123 with HomeShift, the Scheduler integration and its card, sample schedules, simulated covers, an outdoor temperature and two simulated auto start/stop switches. `./container card` rebuilds the card and `./container restart` restarts Home Assistant.
+**Dev Containers: Reopen in Container** in VS Code builds the card, then starts a Home Assistant on http://localhost:8123 with HomeShift, ha-chauffage with a schedule per day mode and season, three simulated climates (a reversible heat pump with vanes, two heaters), simulated covers, an outdoor temperature and two simulated auto start/stop switches. `./container card` rebuilds the card and `./container restart` restarts Home Assistant.
 
 ## Continuous integration
 

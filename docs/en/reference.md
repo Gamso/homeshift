@@ -130,7 +130,7 @@ Reads the calendars now and updates the day mode if needed (it also runs every 5
 
 ### `homeshift.refresh_schedulers`
 
-Applies the [scheduler switches](schedulers.md) of the current day and thermostat modes again.
+Applies the current day and thermostat modes again: activates their [ha-chauffage schedule](schedulers.md) (or pauses ha-chauffage in Off), and switches the switches per day mode.
 
 ### `homeshift.open_covers` / `homeshift.close_covers`
 

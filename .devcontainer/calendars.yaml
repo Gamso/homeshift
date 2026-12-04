@@ -16,7 +16,9 @@ calendars:
     description: "Jours fériés français"
 
 integrations:
-  - domain: "scheduler"
-    title: "Scheduler"
-    unique_id: "3d7666922c11"
-    version: 2
+  # ha-chauffage, seeded with a schedule per day mode and thermostat mode
+  # (.devcontainer/seed_chauffage.py)
+  - domain: "chauffage"
+    title: "Chauffage"
+    unique_id: null
+    version: 1

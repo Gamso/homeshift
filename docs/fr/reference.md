@@ -130,7 +130,7 @@ Lit les calendriers tout de suite et met à jour le mode du jour si besoin (cela
 
 ### `homeshift.refresh_schedulers`
 
-Réapplique les [interrupteurs Scheduler](schedulers.md) des modes du jour et thermostat en cours.
+Réapplique les modes du jour et thermostat en cours : active leur [planning ha-chauffage](schedulers.md) (ou suspend ha-chauffage en Éteint), et bascule les interrupteurs par mode du jour.
 
 ### `homeshift.open_covers` / `homeshift.close_covers`
 

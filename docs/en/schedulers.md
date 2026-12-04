@@ -2,51 +2,58 @@
 
 [← Documentation](../../README.md#documentation) · [Français](../fr/schedulers.md)
 
-HomeShift drives the switches of the [Scheduler integration](https://github.com/nielsfaber/scheduler-component) from the [day mode](day-modes.md) and the thermostat mode, so the right heating, cooling or lighting schedules run without any automation to write.
+HomeShift schedules the climates with [ha-chauffage](https://github.com/armellarcier/ha-chauffage): from the [day mode](day-modes.md) and the thermostat mode, it picks which ha-chauffage schedule runs, without any automation to write. ha-chauffage holds the weeks, applies the slots, handles the changes made by hand, and draws the weeks on the [card](card.md#schedules).
+
+HomeShift can also turn on and off any switch by day mode: lights, presence simulation, a Scheduler schedule… (see [Switches per day mode](#switches-per-day-mode)).
+
+## ha-chauffage in short
+
+In ha-chauffage, a **schedule** holds a week for each thermostat, and one schedule runs at a time for the whole house. Each slot asks for a preset (*Comfort*, *Eco*…) and, on an air conditioner, an HVAC mode (*Heat*, *Cool*, *Off*…), the fan and the vanes. Install it from HACS, add the **Chauffage** integration, then tick the thermostats it schedules in its panel. Its [documentation](https://github.com/armellarcier/ha-chauffage#readme) tells the rest.
+
+Create one schedule per situation, for instance *Home winter*, *Home summer*, *Work winter*, *Work summer*… A summer schedule puts the air conditioner's slots in *Cool*, and the heaters' slots in *Off*.
 
 ## Schedules per day mode
 
-Under **Configure → Schedules**, assign one or more scheduler switches to each day mode. When the day mode changes:
+Under **Configure → ha-chauffage schedules**, pick for each day mode the ha-chauffage schedule of each thermostat mode:
+
+| Day mode | Heating | Cooling | Ventilation |
+| --- | --- | --- | --- |
+| Home | *Home winter* | *Home summer* | |
+| Work | *Work winter* | *Work summer* | |
+| Remote | *Remote winter* | *Remote summer* | |
+| Away | *Away winter* | *Away summer* | |
+
+When the day mode or the thermostat mode changes, HomeShift activates the schedule of that cell (`chauffage.activate_schedule`). An empty cell keeps the active schedule. The table is stored by mode **key** and by schedule **stable id**: renaming a mode or a schedule keeps it.
+
+`homeshift.refresh_schedulers` applies the table again on demand.
+
+### Activation rules
+
+ha-chauffage can also change schedule by itself, with its **activation rules** (EDF Tempo, a calendar…). HomeShift already reads your calendars: leave ha-chauffage without rules, or the two would pick the schedule in turn. The page says so when ha-chauffage has rules, and HomeShift logs a warning.
+
+## Thermostat mode
+
+`select.homeshift_thermostat_mode` (`Off`, `Heating`, `Cooling`, `Ventilation` by default) picks the column of the table.
+
+**Off** has no column: there is nothing to schedule. HomeShift **pauses** every thermostat ha-chauffage schedules (its **Control** switch off), then turns its climate off. ha-chauffage keeps the weeks. Leaving **Off**, HomeShift activates the schedule of the new mode, then resumes the thermostats it paused: ha-chauffage puts each one on its slot at once. A thermostat you paused yourself in ha-chauffage stays paused.
+
+## Switches per day mode
+
+Under **Configure → Switches per day mode**, assign switches to each day mode. When the day mode changes:
 
 - the switches of the **current mode** are turned **on**,
 - the switches of **every other mode** are turned **off**.
 
-For instance, a heating schedule for remote-work days and another for office days, each running only on its own days.
+The assignments are stored by mode **key** (`home`, `work`, ...). A switch that does not respond is reported in the log and does not stop the others.
 
-The assignments are stored by mode **key** (`home`, `work`, ...), so renaming a mode or changing the language of Home Assistant keeps them. A switch that does not respond (deleted, Scheduler integration unloaded) is reported in the log and does not stop the others.
+A Scheduler schedule that sets a climate's temperature, preset or HVAC mode is **left alone**: ha-chauffage schedules the climates, and the two would fight. The page names such schedules, and a repair lists them. A Scheduler schedule that only moves the vanes or the fan is still switched.
 
-![The Schedules page, one list per day mode](../images/options/en/05-schedulers.png)
+## Coming from Scheduler
 
-The page names the assigned schedules that act on a climate without any thermostat tag (see below): they run whatever the thermostat mode, Off included, which is almost always a forgotten tag.
+Up to 2.2, HomeShift switched the [Scheduler](https://github.com/nielsfaber/scheduler-component) schedules, recognised by their tags. From 3.0:
 
-`homeshift.refresh_schedulers` applies the switches again on demand.
+1. Install ha-chauffage, and create one schedule per day mode and season. Recreate there the weeks of your Scheduler schedules: a preset per slot, and on an air conditioner its HVAC mode and its vanes (*More settings* in a slot).
+2. Under **Configure → ha-chauffage schedules**, fill the table.
+3. Under **Configure → Switches per day mode**, remove the Scheduler schedules that drive a climate (the repair names them), then turn them off or delete them in Scheduler.
 
-## Thermostat mode
-
-`select.homeshift_thermostat_mode` (`Off`, `Heating`, `Cooling`, `Ventilation` by default) picks which climate schedules may run. HomeShift recognises them by their **tags**.
-
-### Thermostat tags
-
-Give each scheduler that heats or cools the **name of its thermostat mode as a tag** (in the scheduler-card editor, **Options → Tags**), exactly as it is named in HomeShift:
-
-| Scheduler switch | Tags | Purpose |
-| --- | --- | --- |
-| `switch.schedule_home_heating` | `Heating` | Heating when you are at home |
-| `switch.schedule_work_heating` | `Heating` | Heating on office days |
-| `switch.schedule_home_cooling` | `Cooling` | Cooling when you are at home |
-| `switch.schedule_presence_light` | *(none)* | Lights, nothing to do with the thermostat |
-
-A tagged scheduler only runs while the thermostat is in its mode (and its day mode is the current one). With the thermostat **Off**, every tagged scheduler is turned off, whatever the day mode. Schedulers without a thermostat tag only follow the day mode.
-
-### Climates
-
-Turning a scheduler off leaves its climate as it was: a heat pump cooling when **Off** is picked would keep cooling. So a change of thermostat mode (from the select or the card) also drives the `climate` entities the tagged schedulers act on:
-
-- **Off**: every one of them is turned off (`hvac_mode: off`).
-- **Heating / Cooling / Ventilation**: the climates of the schedulers tagged with that mode switch to `heat` / `cool` / `fan_only` (when they support it), and the enabled schedulers of that mode run their current slot (`scheduler.run_action`), so the setpoint applies right away. Climates only driven by schedulers of another mode are turned off.
-
-A climate already in the right mode, unavailable, or without that HVAC mode is left alone. Climates no tagged scheduler acts on are never touched.
-
-## On the card
-
-With the Scheduler integration, the [card](card.md#schedules) shows the schedules of each day mode as 24 h timelines, and edits them. Tag each schedule with the **name of its day mode** too, for the card to find it.
+The tags are no longer read. Until step 3, HomeShift leaves those schedules as they are: one left on keeps running.

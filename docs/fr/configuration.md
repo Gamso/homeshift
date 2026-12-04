@@ -14,7 +14,8 @@ Chaque page de la fenêtre est décrite, avec sa capture, dans la page de la fon
 | --- | --- | --- |
 | **Calendriers** | Les calendriers de travail et de jours fériés | [Modes du jour → Calendriers](day-modes.md#calendriers) |
 | **Mode du jour** | Le mode donné à chaque type de jour, et les mots-clés du calendrier de chaque mode | [Modes du jour → Règles de choix du mode](day-modes.md#règles-de-choix-du-mode) |
-| **Plannings** | Les interrupteurs Scheduler de chaque mode du jour | [Plannings](schedulers.md#plannings-par-mode-du-jour) |
+| **Plannings ha-chauffage** | Le planning ha-chauffage de chaque mode du jour et mode thermostat | [Plannings](schedulers.md#plannings-par-mode-du-jour) |
+| **Interrupteurs par mode du jour** | Les interrupteurs allumés dans chaque mode du jour | [Plannings → Interrupteurs par mode du jour](schedulers.md#interrupteurs-par-mode-du-jour) |
 | **Volets → Liste des volets** | Les volets, chacun ouvert et fermé chaque jour et/ou protégé de la chaleur | [Volets → Les volets](covers.md#les-volets) |
 | **Volets → Horaires d'ouverture et de fermeture** | Quand les volets s'ouvrent et se ferment | [Volets → Horaires quotidiens](covers.md#horaires-quotidiens) |
 | **Volets → Protection contre la chaleur** | Quand les volets marqués pour elle se ferment contre la chaleur | [Volets → Protection contre la chaleur](covers.md#protection-contre-la-chaleur) |

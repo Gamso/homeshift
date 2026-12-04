@@ -11,7 +11,7 @@ HomeShift keeps one **day mode** for the whole home, shown and set by `select.ho
 | `remote` | Remote | Télétravail |
 | `away` | Away | Absence |
 
-Every 5 minutes, and on time for the changes it can predict, HomeShift reads your calendars, picks the mode, and turns the [schedules](schedulers.md) of that mode on and the others off. The [covers](covers.md) and the [climates' auto start/stop](climates.md) follow the mode too.
+Every 5 minutes, and on time for the changes it can predict, HomeShift reads your calendars, picks the mode, and activates the ha-chauffage [schedule](schedulers.md) of that mode. The [covers](covers.md) and the [climates' auto start/stop](climates.md) follow the mode too.
 
 ## How the mode is chosen
 

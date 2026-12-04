@@ -451,12 +451,19 @@ _CHAUFFAGE_STATUS = {
     "en": {
         "ok": "ha-chauffage found.",
         "not_loaded": "**ha-chauffage is not loaded.** Install and set it up (https://github.com/armellarcier/ha-chauffage), then come back here.",
-        "rules": "**ha-chauffage has activation rules** (they chose “{rules_choice}”): they may activate another schedule than HomeShift's. Delete them in the Chauffage panel, Schedules tab.",
+        "rules": (
+            "**ha-chauffage has activation rules** (they chose “{rules_choice}”): "
+            "they may activate another schedule than HomeShift's. Delete them in the Chauffage panel, Schedules tab."
+        ),
     },
     "fr": {
         "ok": "ha-chauffage trouvé.",
         "not_loaded": "**ha-chauffage n'est pas chargé.** Installez-le et configurez-le (https://github.com/armellarcier/ha-chauffage), puis revenez ici.",
-        "rules": "**ha-chauffage a des règles d'activation** (elles ont choisi « {rules_choice} ») : elles peuvent activer un autre planning que celui de HomeShift. Supprimez-les dans le panneau Chauffage, onglet Plannings.",
+        "rules": (
+            "**ha-chauffage a des règles d'activation** (elles ont choisi « {rules_choice} ») : "
+            "elles peuvent activer un autre planning que celui de HomeShift. "
+            "Supprimez-les dans le panneau Chauffage, onglet Plannings."
+        ),
     },
 }
 

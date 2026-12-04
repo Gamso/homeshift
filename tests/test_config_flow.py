@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import voluptuous as vol
 from homeassistant.data_entry_flow import section
@@ -13,6 +13,7 @@ from custom_components.homeshift.const import (
     CLOSE_ELEVATION_MAX,
     CLOSE_ELEVATION_MIN,
     CONF_CALENDAR_ENTITY,
+    CONF_CHAUFFAGE_SCHEDULES,
     CONF_COVER_ACTION,
     CONF_COVER_ENTITIES,
     CONF_COVER_TEMP_SENSOR,
@@ -39,6 +40,21 @@ def _make_hass(language: str = "en", switch_states: list | None = None) -> Magic
     hass.states.async_all.return_value = switch_states or []
     hass.states.get.return_value = MagicMock()  # any entity_id "exists"
     hass.config_entries.async_entries.return_value = []  # nothing configured yet
+    hass.services.has_service.return_value = False  # no ha-chauffage
+    return hass
+
+
+def _with_chauffage(hass: MagicMock, schedules: list[dict], rules_choice: str | None = None) -> MagicMock:
+    """Give a mock hass the ha-chauffage services, answering get_schedules."""
+    hass.services.has_service.return_value = True
+    hass.services.async_call = AsyncMock(
+        return_value={
+            "schedules": schedules,
+            "active_schedule": schedules[0]["id"] if schedules else None,
+            "rules_choice": rules_choice,
+            "default_schedule": None,
+        }
+    )
     return hass
 
 
@@ -333,39 +349,47 @@ class TestValidateCalendars:
 
 
 class TestSchedulerHelpers:
-    """_get_scheduler_options / _scheduler_selector / _extract_schedulers."""
+    """The ha-chauffage table and the switches per day mode."""
 
-    def test_get_scheduler_options_filters_by_name_or_attribute(self):
-        matching = MagicMock()
-        matching.entity_id = "switch.schedule_volets"
-        matching.attributes = {"friendly_name": "Volets"}
-        non_matching = MagicMock()
-        non_matching.entity_id = "switch.other"
-        non_matching.attributes = {}
-        hass = _make_hass(switch_states=[matching, non_matching])
-        options = cf._get_scheduler_options(hass)
-        assert len(options) == 1
-        assert options[0]["value"] == "switch.schedule_volets"
-
-    def test_options_show_the_friendly_name_alone(self):
-        state = MagicMock()
-        state.entity_id = "switch.schedule_volets"
-        state.attributes = {"friendly_name": "Volets"}
-        options = cf._get_scheduler_options(_make_hass(switch_states=[state]))
-        assert options == [{"value": "switch.schedule_volets", "label": "Volets"}]
-
-    def test_options_sharing_a_name_keep_their_entity_id(self):
-        states = []
-        for entity_id in ("switch.schedule_a", "switch.schedule_b"):
-            state = MagicMock()
-            state.entity_id = entity_id
-            state.attributes = {"friendly_name": "Chauffage"}
-            states.append(state)
-        options = cf._get_scheduler_options(_make_hass(switch_states=states))
-        assert [option["label"] for option in options] == [
-            "Chauffage (switch.schedule_a)",
-            "Chauffage (switch.schedule_b)",
+    def test_the_table_has_one_field_per_day_mode_and_thermostat_mode(self):
+        schema = cf._chauffage_schema({CONF_DAY_MODE_MAP: "home:Home, work:Work"}, [{"id": "normal", "name": "Normal"}])
+        assert [str(marker) for marker in schema.schema] == ["mode_home", "mode_work"]
+        assert list(_markers(schema)) == [
+            "home_heating", "home_cooling", "home_ventilation",
+            "work_heating", "work_cooling", "work_ventilation",
         ]
+
+    def test_the_table_offers_the_schedules_by_name_and_prefills_the_stored_ones(self):
+        schema = cf._chauffage_schema(
+            {CONF_DAY_MODE_MAP: "home:Home", CONF_CHAUFFAGE_SCHEDULES: {"home": {"heating": "winter"}}},
+            [{"id": "winter", "name": "Winter"}, {"id": "summer", "name": "Summer"}],
+        )
+        fields = _fields(schema)
+        marker = next(m for m in fields if m.schema == "home_heating")
+        assert marker.description == {"suggested_value": "winter"}
+        assert fields[marker].config["options"] == [
+            {"value": "winter", "label": "Winter"},
+            {"value": "summer", "label": "Summer"},
+        ]
+
+    def test_a_stored_schedule_gone_from_ha_chauffage_is_still_offered(self):
+        schema = cf._chauffage_schema(
+            {CONF_DAY_MODE_MAP: "home:Home", CONF_CHAUFFAGE_SCHEDULES: {"home": {"cooling": "old"}}},
+            [{"id": "winter", "name": "Winter"}],
+        )
+        options = next(iter(_fields(schema).values())).config["options"]
+        assert {"value": "old", "label": "old (?)"} in options
+
+    def test_extract_chauffage_keeps_the_filled_cells(self):
+        data = {CONF_DAY_MODE_MAP: "home:Home, work:Work"}
+        user_input = {"mode_home": {"home_heating": "winter", "home_cooling": ""}, "mode_work": {}}
+        assert cf._extract_chauffage(user_input, data) == {"home": {"heating": "winter"}}
+
+    def test_the_switches_are_picked_among_all_switches(self):
+        schema = cf._schedulers_schema({CONF_DAY_MODE_MAP: "home:Home"})
+        selector_ = next(iter(_fields(schema).values()))
+        assert isinstance(selector_, cf.selector.EntitySelector)
+        assert selector_.config["domain"] == ["switch"]
 
     def test_extract_schedulers_reads_the_mode_sections(self):
         data = {CONF_DAY_MODE_MAP: "home:Home, work:Work"}
@@ -395,19 +419,6 @@ class TestSchedulerHelpers:
         data = {CONF_DAY_MODE_MAP: "home:Home, work:Work"}
         result = cf._extract_schedulers({}, data)
         assert result == {"home": [], "work": []}
-
-    def test_scheduler_selector_uses_select_when_matches_found(self):
-        matching = MagicMock()
-        matching.entity_id = "switch.schedule_volets"
-        matching.attributes = {"friendly_name": "Volets"}
-        hass = _make_hass(switch_states=[matching])
-        sel = cf._scheduler_selector(hass)
-        assert isinstance(sel, type(cf.selector.SelectSelector(cf.selector.SelectSelectorConfig(options=[]))))
-
-    def test_scheduler_selector_falls_back_to_entity_selector_when_no_matches(self):
-        hass = _make_hass(switch_states=[])
-        sel = cf._scheduler_selector(hass)
-        assert isinstance(sel, cf.selector.EntitySelector)
 
 
 class TestMappingSchema:
@@ -486,7 +497,7 @@ class TestConfigFlowMenu:
     async def test_finalize_absent_when_incomplete(self):
         flow = _make_options_flow({})
         result = await flow.async_step_init()
-        assert result["menu_options"] == ["calendars", "mapping", "schedulers", "covers_menu", "heat_pumps", "names"]
+        assert result["menu_options"] == ["calendars", "mapping", "schedulers", "mode_switches", "covers_menu", "heat_pumps", "names"]
 
     async def test_finalize_last_while_nothing_changed(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a"})
@@ -497,7 +508,7 @@ class TestConfigFlowMenu:
     async def test_finalize_first_once_a_section_changed(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a", CONF_DAY_MODE_MAP: "home:Home"})
         await flow.async_step_init()
-        result = await flow.async_step_schedulers({"mode_home": {"schedulers_home": ["switch.a"]}})
+        result = await flow.async_step_mode_switches({"mode_home": {"schedulers_home": ["switch.a"]}})
         assert result["menu_options"][0] == "finalize"
         assert result["description_placeholders"]["pending_count"] == "1"
 
@@ -524,7 +535,7 @@ class TestConfigFlowMenu:
     async def test_forms_fill_every_placeholder_their_translations_use(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a"})
         await flow.async_step_init()
-        for step in ("calendars", "mapping", "names", "schedulers", "covers", "daily_cover_schedule", "cover_item_add"):
+        for step in ("calendars", "mapping", "names", "schedulers", "mode_switches", "covers", "daily_cover_schedule", "cover_item_add"):
             result = await getattr(flow, f"async_step_{step}")()
             given = set(result.get("description_placeholders") or {})
             for lang in ("en", "fr"):
@@ -736,39 +747,78 @@ class TestConfigFlowMappingStep:
 
 
 class TestConfigFlowSchedulersStep:
-    """async_step_schedulers: extracts per-mode scheduler assignments, flags untagged ones."""
+    """async_step_schedulers: the ha-chauffage table; async_step_mode_switches: the switches."""
 
-    async def test_stores_extracted_schedulers(self):
+    async def test_stores_the_table(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a", CONF_DAY_MODE_MAP: "home:Home"})
         await flow.async_step_init()
-        result = await flow.async_step_schedulers({"schedulers_home": "switch.a"})
+        result = await flow.async_step_schedulers({"mode_home": {"home_heating": "winter", "home_cooling": "summer"}})
+        assert result["step_id"] == "menu"
+        assert flow._data[CONF_CHAUFFAGE_SCHEDULES] == {"home": {"heating": "winter", "cooling": "summer"}}
+        assert marked(result) == {"changed_schedulers"}
+        assert result["description_placeholders"]["chauffage_count"] == "2"
+
+    async def test_lists_the_ha_chauffage_schedules(self):
+        flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a", CONF_DAY_MODE_MAP: "home:Home"})
+        _with_chauffage(flow.hass, [{"id": "winter", "name": "Winter"}])
+        await flow.async_step_init()
+        form = await flow.async_step_schedulers()
+        assert form["description_placeholders"]["status"] == "ha-chauffage found."
+        assert next(iter(_fields(form["data_schema"]).values())).config["options"] == [
+            {"value": "winter", "label": "Winter"}
+        ]
+
+    async def test_without_ha_chauffage_the_form_says_so_and_has_no_field(self):
+        flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a"})
+        await flow.async_step_init()
+        form = await flow.async_step_schedulers()
+        assert "not loaded" in form["description_placeholders"]["status"]
+        assert not form["data_schema"].schema
+
+    async def test_activation_rules_are_warned_in_the_instance_language(self):
+        flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a"})
+        flow.hass.config.language = "fr"
+        _with_chauffage(flow.hass, [{"id": "winter", "name": "Hiver"}], rules_choice="tempo")
+        await flow.async_step_init()
+        form = await flow.async_step_schedulers()
+        assert "règles d'activation" in form["description_placeholders"]["status"]
+        assert "« tempo »" in form["description_placeholders"]["status"]
+
+    async def test_stores_the_switches(self):
+        flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a", CONF_DAY_MODE_MAP: "home:Home"})
+        await flow.async_step_init()
+        result = await flow.async_step_mode_switches({"schedulers_home": "switch.a"})
         assert result["step_id"] == "menu"
         assert flow._data[CONF_SCHEDULERS_PER_MODE] == {"home": ["switch.a"]}
 
-    async def test_a_schedule_driving_a_climate_without_a_thermostat_tag_is_flagged(self):
+    async def test_a_scheduler_schedule_driving_a_climate_is_flagged(self):
         flow = _make_options_flow(
             {
                 CONF_CALENDAR_ENTITY: "calendar.a",
                 CONF_DAY_MODE_MAP: "home:Home",
-                CONF_SCHEDULERS_PER_MODE: {"home": ["switch.tagged", "switch.untagged", "switch.lights"]},
+                CONF_SCHEDULERS_PER_MODE: {"home": ["switch.heating", "switch.vanes", "switch.lights"]},
             }
         )
         states = {
-            "switch.tagged": _state({"tags": ["Heating"], "entities": ["climate.salon"], "friendly_name": "Tagged"}),
-            "switch.untagged": _state({"tags": ["Home"], "entities": ["climate.salon"], "friendly_name": "Untagged"}),
-            "switch.lights": _state({"tags": [], "entities": ["light.salon"], "friendly_name": "Lights"}),
+            "switch.heating": _state(
+                {"actions": [{"service": "climate.set_temperature", "data": {"temperature": 20}}], "friendly_name": "Heating"}
+            ),
+            "switch.vanes": _state(
+                {"actions": [{"service": "climate.set_swing_horizontal_mode"}], "friendly_name": "Vanes"}
+            ),
+            "switch.lights": _state({"actions": [{"service": "light.turn_on"}], "friendly_name": "Lights"}),
         }
         flow.hass.states.get.side_effect = states.get
         await flow.async_step_init()
-        form = await flow.async_step_schedulers()
-        assert form["description_placeholders"]["untagged"] == "Untagged"
+        form = await flow.async_step_mode_switches()
+        assert form["description_placeholders"]["climate_schedules"] == "Heating"
 
     async def test_nothing_flagged_shows_a_dash(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a"})
         flow.hass.states.get.side_effect = lambda entity_id: None
         await flow.async_step_init()
-        form = await flow.async_step_schedulers()
-        assert form["description_placeholders"]["untagged"] == "—"
+        form = await flow.async_step_mode_switches()
+        assert form["description_placeholders"]["climate_schedules"] == "—"
 
 
 def _state(attributes: dict) -> MagicMock:
@@ -790,7 +840,7 @@ class TestSchedulersAreKeyedByModeKey:
         """
         flow = cf.HomeShiftConfigFlow()
         flow.hass = _make_hass(language="fr")
-        form = await flow.async_step_schedulers()
+        form = await flow.async_step_mode_switches()
         sections = [str(marker) for marker in form["data_schema"].schema]
         assert sections == ["mode_home", "mode_work", "mode_remote", "mode_away"]
         assert list(_markers(form["data_schema"])) == [
@@ -801,7 +851,7 @@ class TestSchedulersAreKeyedByModeKey:
         ]
         assert form["description_placeholders"]["name_work"] == "Travail"
 
-        await flow.async_step_schedulers({"schedulers_work": ["switch.bureau"]})
+        await flow.async_step_mode_switches({"schedulers_work": ["switch.bureau"]})
         assert flow._data[CONF_SCHEDULERS_PER_MODE] == {
             "home": [],
             "work": ["switch.bureau"],
@@ -814,7 +864,7 @@ class TestSchedulersAreKeyedByModeKey:
         flow.hass = _make_hass(language="fr")
         flow._data[CONF_SCHEDULERS_PER_MODE] = {"work": ["switch.bureau"]}
         await flow.async_step_names({"day_modes_section": {"day_display_work": "Bureau"}, "thermostat_section": {}})
-        form = await flow.async_step_schedulers()
+        form = await flow.async_step_mode_switches()
         defaults = {name: marker.default() for name, marker in _markers(form["data_schema"]).items()}
         assert defaults["schedulers_work"] == ["switch.bureau"]
         assert form["description_placeholders"]["name_work"] == "Bureau"
@@ -918,12 +968,12 @@ class TestOptionsFlowShowForms:
         result = await flow.async_step_mapping({"defaults_section": {}, "keywords_section": {}})
         assert result["step_id"] == "menu"
 
-    async def test_schedulers_shows_form_and_accepts_input(self):
+    async def test_mode_switches_shows_form_and_accepts_input(self):
         flow = _make_options_flow({CONF_DAY_MODE_MAP: "home:Home"})
         await flow.async_step_init()
-        form = await flow.async_step_schedulers()
-        assert form["step_id"] == "schedulers"
-        result = await flow.async_step_schedulers({"schedulers_home": "switch.a"})
+        form = await flow.async_step_mode_switches()
+        assert form["step_id"] == "mode_switches"
+        result = await flow.async_step_mode_switches({"schedulers_home": "switch.a"})
         assert result["step_id"] == "menu"
         assert flow._data[CONF_SCHEDULERS_PER_MODE] == {"home": ["switch.a"]}
 
@@ -965,9 +1015,9 @@ class TestPendingChanges:
     async def test_a_changed_section_is_marked(self):
         flow = _make_options_flow({CONF_CALENDAR_ENTITY: "calendar.a", CONF_DAY_MODE_MAP: "home:Home"})
         await flow.async_step_init()
-        result = await flow.async_step_schedulers({"mode_home": {"schedulers_home": ["switch.a"]}})
-        assert marked(result) == {"changed_schedulers"}
-        assert result["description_placeholders"]["changed_schedulers"] == cf.PENDING_MARK
+        result = await flow.async_step_mode_switches({"mode_home": {"schedulers_home": ["switch.a"]}})
+        assert marked(result) == {"changed_mode_switches"}
+        assert result["description_placeholders"]["changed_mode_switches"] == cf.PENDING_MARK
 
     async def test_resubmitting_the_same_values_changes_nothing(self):
         flow = _make_options_flow(

@@ -7,7 +7,8 @@
         "menu_options": {
           "calendars": "Calendars",
           "mapping": "Day mode",
-          "schedulers": "Schedules",
+          "schedulers": "ha-chauffage schedules",
+          "mode_switches": "Switches per day mode",
           "covers_menu": "Covers",
           "heat_pumps": "Climate auto start/stop",
           "names": "Display names",
@@ -16,7 +17,8 @@
         "menu_option_descriptions": {
           "calendars": "{calendars}{changed_calendars}",
           "mapping": "Keywords: {keywords}{changed_mapping}",
-          "schedulers": "{scheduler_count} schedules assigned{changed_schedulers}",
+          "schedulers": "{chauffage_count} schedule(s) chosen{changed_schedulers}",
+          "mode_switches": "{scheduler_count} switch(es) assigned{changed_mode_switches}",
           "covers_menu": "{cover_count} cover(s) · closing tonight at {close_at}{changed_covers_menu}",
           "heat_pumps": "{heat_pump_count} climate(s) · one setpoint threshold per thermostat mode{changed_heat_pumps}",
           "names": "{modes} · {thermostat_modes}{changed_names}",
@@ -77,31 +79,70 @@
         "submit": "Finish"
       },
       "schedulers": {
-        "title": "Schedules",
-        "description": "The schedules of the active mode are turned on, those of every other mode are turned off. Open a mode to edit its list.\n\nA schedule acting on a climate must carry the name of its thermostat mode as a tag (scheduler-card, Options → Tags), or it runs whatever the thermostat mode. Without one: **{untagged}**",
+        "title": "ha-chauffage schedules",
+        "description": "{status}\n\nFor each day mode, the ha-chauffage schedule to activate in each thermostat mode. Leave a field empty to keep the active schedule. In the Off thermostat mode, HomeShift pauses every thermostat ha-chauffage schedules (its Control switch) and turns it off; leaving Off resumes them.",
+        "sections": {
+          "mode_home": {
+            "name": "{name_home}",
+            "data": {
+              "home_heating": "Heating",
+              "home_cooling": "Cooling",
+              "home_ventilation": "Ventilation"
+            }
+          },
+          "mode_work": {
+            "name": "{name_work}",
+            "data": {
+              "work_heating": "Heating",
+              "work_cooling": "Cooling",
+              "work_ventilation": "Ventilation"
+            }
+          },
+          "mode_remote": {
+            "name": "{name_remote}",
+            "data": {
+              "remote_heating": "Heating",
+              "remote_cooling": "Cooling",
+              "remote_ventilation": "Ventilation"
+            }
+          },
+          "mode_away": {
+            "name": "{name_away}",
+            "data": {
+              "away_heating": "Heating",
+              "away_cooling": "Cooling",
+              "away_ventilation": "Ventilation"
+            }
+          }
+        },
+        "submit": "Save and back to the menu"
+      },
+      "mode_switches": {
+        "title": "Switches per day mode",
+        "description": "The switches of the active mode are turned on, those of every other mode are turned off: lights, presence simulation, a Scheduler schedule… Open a mode to edit its list.\n\nA Scheduler schedule that sets a climate's temperature, preset or HVAC mode is left alone: ha-chauffage schedules the climates. Left alone: **{climate_schedules}**",
         "sections": {
           "mode_home": {
             "name": "{name_home} · {count_home}",
             "data": {
-              "schedulers_home": "Schedules"
+              "schedulers_home": "Switches"
             }
           },
           "mode_work": {
             "name": "{name_work} · {count_work}",
             "data": {
-              "schedulers_work": "Schedules"
+              "schedulers_work": "Switches"
             }
           },
           "mode_remote": {
             "name": "{name_remote} · {count_remote}",
             "data": {
-              "schedulers_remote": "Schedules"
+              "schedulers_remote": "Switches"
             }
           },
           "mode_away": {
             "name": "{name_away} · {count_away}",
             "data": {
-              "schedulers_away": "Schedules"
+              "schedulers_away": "Switches"
             }
           }
         },
@@ -355,7 +396,8 @@
         "menu_options": {
           "calendars": "Calendars",
           "mapping": "Day mode",
-          "schedulers": "Schedules",
+          "schedulers": "ha-chauffage schedules",
+          "mode_switches": "Switches per day mode",
           "covers_menu": "Covers",
           "heat_pumps": "Climate auto start/stop",
           "names": "Display names",
@@ -364,7 +406,8 @@
         "menu_option_descriptions": {
           "calendars": "{calendars}{changed_calendars}",
           "mapping": "Keywords: {keywords}{changed_mapping}",
-          "schedulers": "{scheduler_count} schedules assigned{changed_schedulers}",
+          "schedulers": "{chauffage_count} schedule(s) chosen{changed_schedulers}",
+          "mode_switches": "{scheduler_count} switch(es) assigned{changed_mode_switches}",
           "covers_menu": "{cover_count} cover(s) · closing tonight at {close_at}{changed_covers_menu}",
           "heat_pumps": "{heat_pump_count} climate(s) · one setpoint threshold per thermostat mode{changed_heat_pumps}",
           "names": "{modes} · {thermostat_modes}{changed_names}",
@@ -425,31 +468,70 @@
         "submit": "Save and back to the menu"
       },
       "schedulers": {
-        "title": "Schedules",
-        "description": "The schedules of the active mode are turned on, those of every other mode are turned off. Open a mode to edit its list.\n\nA schedule acting on a climate must carry the name of its thermostat mode as a tag (scheduler-card, Options → Tags), or it runs whatever the thermostat mode. Without one: **{untagged}**",
+        "title": "ha-chauffage schedules",
+        "description": "{status}\n\nFor each day mode, the ha-chauffage schedule to activate in each thermostat mode. Leave a field empty to keep the active schedule. In the Off thermostat mode, HomeShift pauses every thermostat ha-chauffage schedules (its Control switch) and turns it off; leaving Off resumes them.",
+        "sections": {
+          "mode_home": {
+            "name": "{name_home}",
+            "data": {
+              "home_heating": "Heating",
+              "home_cooling": "Cooling",
+              "home_ventilation": "Ventilation"
+            }
+          },
+          "mode_work": {
+            "name": "{name_work}",
+            "data": {
+              "work_heating": "Heating",
+              "work_cooling": "Cooling",
+              "work_ventilation": "Ventilation"
+            }
+          },
+          "mode_remote": {
+            "name": "{name_remote}",
+            "data": {
+              "remote_heating": "Heating",
+              "remote_cooling": "Cooling",
+              "remote_ventilation": "Ventilation"
+            }
+          },
+          "mode_away": {
+            "name": "{name_away}",
+            "data": {
+              "away_heating": "Heating",
+              "away_cooling": "Cooling",
+              "away_ventilation": "Ventilation"
+            }
+          }
+        },
+        "submit": "Save and back to the menu"
+      },
+      "mode_switches": {
+        "title": "Switches per day mode",
+        "description": "The switches of the active mode are turned on, those of every other mode are turned off: lights, presence simulation, a Scheduler schedule… Open a mode to edit its list.\n\nA Scheduler schedule that sets a climate's temperature, preset or HVAC mode is left alone: ha-chauffage schedules the climates. Left alone: **{climate_schedules}**",
         "sections": {
           "mode_home": {
             "name": "{name_home} · {count_home}",
             "data": {
-              "schedulers_home": "Schedules"
+              "schedulers_home": "Switches"
             }
           },
           "mode_work": {
             "name": "{name_work} · {count_work}",
             "data": {
-              "schedulers_work": "Schedules"
+              "schedulers_work": "Switches"
             }
           },
           "mode_remote": {
             "name": "{name_remote} · {count_remote}",
             "data": {
-              "schedulers_remote": "Schedules"
+              "schedulers_remote": "Switches"
             }
           },
           "mode_away": {
             "name": "{name_away} · {count_away}",
             "data": {
-              "schedulers_away": "Schedules"
+              "schedulers_away": "Switches"
             }
           }
         },
@@ -762,7 +844,7 @@
   "services": {
     "refresh_schedulers": {
       "name": "Refresh schedules",
-      "description": "Refresh the schedules based on current day mode and thermostat mode"
+      "description": "Apply the current day mode and thermostat mode again: activates the ha-chauffage schedule and switches the switches per day mode."
     },
     "sync_calendar": {
       "name": "Sync Calendar",
@@ -814,6 +896,12 @@
     },
     "not_loaded": {
       "message": "HomeShift is not loaded: set it up, or wait for it to finish loading, then try again."
+    }
+  },
+  "issues": {
+    "scheduler_climates": {
+      "title": "Scheduler schedules no longer switched by HomeShift",
+      "description": "HomeShift now schedules the climates with ha-chauffage, and no longer turns on or off the Scheduler schedules that set a climate's temperature, preset or HVAC mode: **{schedules}**.\n\n1. Recreate their weeks in ha-chauffage, one schedule per day mode and thermostat mode.\n2. In HomeShift's options, **ha-chauffage schedules**, pick the schedule of each day mode and thermostat mode.\n3. Remove these schedules from **Switches per day mode**, then turn them off or delete them in Scheduler."
     }
   }
 }

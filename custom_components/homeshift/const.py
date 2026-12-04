@@ -6,8 +6,12 @@ DOMAIN = "homeshift"
 CONF_CALENDAR_ENTITY = "calendar_entity"
 CONF_HOLIDAY_CALENDAR = "holiday_calendar"
 CONF_DAY_MODE_MAP = "day_mode_map"  # Mapping: internal key → display name (like thermostat)
-CONF_THERMOSTAT_MODE_MAP = "thermostat_mode_map"  # Mapping: internal key → display/scheduler tag
-CONF_SCHEDULERS_PER_MODE = "schedulers_per_mode"  # Scheduler entities per day mode
+CONF_THERMOSTAT_MODE_MAP = "thermostat_mode_map"  # Mapping: internal key → display name
+# Switches turned on in their day mode and off in the others, by day mode key
+# (the name is kept from the Scheduler days, so stored entries need no migration)
+CONF_SCHEDULERS_PER_MODE = "schedulers_per_mode"
+# ha-chauffage schedule to activate, by day mode key then thermostat mode key
+CONF_CHAUFFAGE_SCHEDULES = "chauffage_schedules"
 CONF_OVERRIDE_DURATION = "override_duration"  # minutes to lock auto-update after manual change
 CONF_EARLY_SWITCH_MINUTES = "early_switch_minutes"  # minutes to pre-activate a timed event
 
@@ -21,13 +25,6 @@ CONF_MODE_ABSENCE = "mode_absence"  # Day mode key that blocks automatic updates
 # Default values (keys are stable English identifiers)
 DEFAULT_DAY_MODE_MAP = "home:Home, work:Work, remote:Remote, away:Away"
 DEFAULT_THERMOSTAT_MODE_MAP = "off:Off, heating:Heating, cooling:Cooling, ventilation:Ventilation"
-# HVAC mode the climates of a thermostat mode are switched to, by its key
-THERMOSTAT_KEY_TO_HVAC_MODE = {
-    "off": "off",
-    "heating": "heat",
-    "cooling": "cool",
-    "ventilation": "fan_only",
-}
 SCAN_INTERVAL_MINUTES = 5  # hardcoded periodic refresh interval
 DEFAULT_OVERRIDE_DURATION = 0  # 0 = disabled
 DEFAULT_EARLY_SWITCH_MINUTES = 0  # 0 = disabled
@@ -165,6 +162,9 @@ EVENT_NONE = "None"
 
 # Service names
 SERVICE_REFRESH_SCHEDULERS = "refresh_schedulers"
+
+# Repair: Scheduler schedules acting on a climate, which HomeShift no longer switches
+ISSUE_SCHEDULER_CLIMATES = "scheduler_climates"
 SERVICE_SYNC_CALENDAR = "sync_calendar"
 SERVICE_OPEN_COVERS = "open_covers"
 SERVICE_CLOSE_COVERS = "close_covers"

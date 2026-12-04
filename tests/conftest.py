@@ -17,6 +17,7 @@ from custom_components.homeshift.const import (
     CONF_OVERRIDE_DURATION,
     CONF_EARLY_SWITCH_MINUTES,
     CONF_SCHEDULERS_PER_MODE,
+    CONF_CHAUFFAGE_SCHEDULES,
     CONF_THERMOSTAT_MODE_MAP,
     DEFAULT_OVERRIDE_DURATION,
     DEFAULT_EARLY_SWITCH_MINUTES,
@@ -77,6 +78,7 @@ def make_mock_entry(
     event_mode_map: str | None = None,
     mode_absence: str | None = None,
     thermostat_mode_map: str | None = None,
+    chauffage_schedules: dict | None = None,
 ) -> MagicMock:
     """Create a mock ConfigEntry."""
     entry = MagicMock()
@@ -89,6 +91,7 @@ def make_mock_entry(
         CONF_OVERRIDE_DURATION: override_duration,
         CONF_EARLY_SWITCH_MINUTES: early_switch_minutes,
         CONF_SCHEDULERS_PER_MODE: schedulers_per_mode or {},
+        CONF_CHAUFFAGE_SCHEDULES: chauffage_schedules or {},
         CONF_MODE_DEFAULT: mode_default if mode_default is not None else _FR[CONF_MODE_DEFAULT],
         CONF_MODE_WEEKEND: mode_weekend if mode_weekend is not None else _FR[CONF_MODE_WEEKEND],
         CONF_MODE_HOLIDAY: mode_holiday if mode_holiday is not None else _FR[CONF_MODE_HOLIDAY],

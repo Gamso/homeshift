@@ -312,7 +312,7 @@ async def test_french_setup_then_schedules_drive_the_schedulers(hass: HomeAssist
 
     options = hass.config_entries.options
     flow = await options.async_init(entry.entry_id)
-    flow = await options.async_configure(flow["flow_id"], {"next_step_id": "schedulers"})
+    flow = await options.async_configure(flow["flow_id"], {"next_step_id": "mode_switches"})
     sections = [str(marker) for marker in flow["data_schema"].schema]
     assert sections == ["mode_home", "mode_work", "mode_remote", "mode_away"]
     assert flow["description_placeholders"]["name_work"] == "Travail"
@@ -339,6 +339,88 @@ async def test_french_setup_then_schedules_drive_the_schedulers(hass: HomeAssist
     assert "switch.schedule_bureau" in turned_on
     assert "switch.schedule_maison" in turned_off
     assert "switch.schedule_bureau" not in turned_off
+
+
+async def test_ha_chauffage_follows_the_day_mode_and_the_thermostat_mode(hass: HomeAssistant, freezer) -> None:
+    """The ha-chauffage table from Configure, then the thermostat mode drives ha-chauffage.
+
+    ha-chauffage is stood in for by its services and the Control switch it
+    registers per thermostat.
+    """
+    from homeassistant.core import SupportsResponse
+    from homeassistant.data_entry_flow import FlowResultType
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import async_mock_service
+
+    freezer.move_to("2026-03-03 18:00:00+00:00")  # Tuesday: a work day
+    hass.config.language = "fr"
+    activated: list[str] = []
+
+    async def get_schedules(_call):
+        return {
+            "schedules": [{"id": "travail_hiver", "name": "Travail hiver"}, {"id": "travail_ete", "name": "Travail été"}],
+            "active_schedule": activated[-1] if activated else "normal",
+            "rules_choice": None,
+            "default_schedule": None,
+        }
+
+    async def activate_schedule(call):
+        activated.append(call.data["schedule"])
+
+    hass.services.async_register("chauffage", "get_schedules", get_schedules, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("chauffage", "activate_schedule", activate_schedule)
+    control = er.async_get(hass).async_get_or_create(
+        "switch", "chauffage", "chauffage_entry_climate.salon_control", suggested_object_id="salon_pilotage"
+    )
+    hass.states.async_set(control.entity_id, "on")
+    hass.states.async_set("climate.salon", "heat", {"hvac_modes": ["off", "heat", "cool"]})
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    set_hvac = async_mock_service(hass, "climate", "set_hvac_mode")
+
+    entry = make_entry()
+    await setup_entry(hass, entry)
+    options = hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    flow = await options.async_configure(flow["flow_id"], {"next_step_id": "schedulers"})
+    assert flow["description_placeholders"]["status"] == "ha-chauffage trouvé."
+    flow = await options.async_configure(
+        flow["flow_id"],
+        {
+            "mode_home": {},
+            "mode_work": {"work_heating": "travail_hiver", "work_cooling": "travail_ete"},
+            "mode_remote": {},
+            "mode_away": {},
+        },
+    )
+    flow = await options.async_configure(flow["flow_id"], {"next_step_id": "finalize"})
+    assert flow["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert hass.states.get("select.homeshift_day_mode").state == "Travail"
+
+    await hass.services.async_call(
+        "select", "select_option",
+        {"entity_id": "select.homeshift_thermostat_mode", "option": "Climatisation"}, blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert activated == ["travail_ete"]
+
+    await hass.services.async_call(
+        "select", "select_option",
+        {"entity_id": "select.homeshift_thermostat_mode", "option": "Eteint"}, blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in turn_off] == [[control.entity_id]]
+    assert [(call.data["entity_id"], call.data["hvac_mode"]) for call in set_hvac] == [("climate.salon", "off")]
+
+    hass.states.async_set(control.entity_id, "off")
+    await hass.services.async_call(
+        "select", "select_option",
+        {"entity_id": "select.homeshift_thermostat_mode", "option": "Chauffage"}, blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert activated == ["travail_ete", "travail_hiver"]
+    assert [call.data["entity_id"] for call in turn_on] == [[control.entity_id]]
 
 
 def changed_marks(flow) -> set[str]:
@@ -374,7 +456,8 @@ async def test_options_menu_marks_the_unsaved_sections(hass: HomeAssistant, free
             },
         ),
         ("names", {"day_modes_section": {}, "thermostat_section": {}}),
-        ("schedulers", {"mode_home": {}, "mode_work": {}, "mode_remote": {}, "mode_away": {}}),
+        ("mode_switches", {"mode_home": {}, "mode_work": {}, "mode_remote": {}, "mode_away": {}}),
+        ("schedulers", {}),
     ):
         flow = await options.async_configure(flow["flow_id"], {"next_step_id": step})
         flow = await options.async_configure(flow["flow_id"], untouched)

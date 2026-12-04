@@ -9,9 +9,10 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -42,12 +43,20 @@ from .const import (
     DEFAULT_EVENT_MODE_MAP,
     DEFAULT_MODE_ABSENCE,
     EVENT_NONE,
-    THERMOSTAT_KEY_TO_HVAC_MODE,
+    CONF_CHAUFFAGE_SCHEDULES,
+    ISSUE_SCHEDULER_CLIMATES,
     get_localized_defaults,
     parse_key_value_map,
 )
 
 from .auto_start_stop import AutoStartStopManager
+from .chauffage import (
+    CHAUFFAGE_DOMAIN,
+    async_get_schedules,
+    chauffage_loaded,
+    control_switches,
+    drives_climate,
+)
 from .cover_manager import CoverManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -196,6 +205,12 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # Persistent storage — used to restore modes after HA restart
         self._store: Store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}")
 
+        # Control switches of ha-chauffage HomeShift turned off in the Off
+        # thermostat mode, turned back on when leaving it (persisted).
+        self._chauffage_paused: list[str] = []
+        # Scheduler schedules listed in the open repair (see _update_climate_schedules_issue)
+        self._climate_schedules_issue: list[str] = []
+
         # Cover heat-protection and native daily cover open/close schedule
         self._cover_manager = CoverManager(hass, entry)
 
@@ -260,6 +275,10 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             _LOGGER.info("Restoring manual override until %s", override_until.isoformat())
             self._override_until = override_until
 
+        paused = stored.get("chauffage_paused")
+        if isinstance(paused, list):
+            self._chauffage_paused = [switch for switch in paused if isinstance(switch, str)]
+
         thermostat_mode_key = stored.get("thermostat_mode_key")
         if thermostat_mode_key and thermostat_mode_key in self._thermostat_mode_map:
             resolved = self._thermostat_mode_map[thermostat_mode_key]
@@ -279,6 +298,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     "thermostat_mode_key": self.thermostat_mode_key,
                     "absence_is_manual": self._absence_is_manual,
                     "override_until": self._override_until.isoformat() if self._override_until else None,
+                    "chauffage_paused": self._chauffage_paused,
                 }
             )
         except Exception as err:  # noqa: BLE001
@@ -756,92 +776,73 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             self.thermostat_mode_key,
         )
         await self.async_refresh_schedulers()
-        await self._async_apply_thermostat_to_climates()
         await self._auto_start_stop.async_apply(force=True)
         self.async_set_updated_data(self._build_result())
         await self._async_save_state()
 
-    def _scheduler_climates(self, state: Any) -> set[str]:
-        """Climate entities a Scheduler switch acts on.
+    async def _async_apply_chauffage(self) -> None:
+        """Bring ha-chauffage in line with the day mode and the thermostat mode.
 
-        Read from its `entities` attribute, and from the targets of its
-        `actions` in case that attribute is missing.
+        Off pauses every thermostat ha-chauffage schedules (its Control switch
+        off) and turns its climate off. Any other mode activates the schedule
+        chosen for the day mode and that thermostat mode, then resumes the
+        thermostats HomeShift paused: ha-chauffage puts each on its slot.
+        A thermostat paused by hand stays paused.
         """
-        found: set[str] = set()
-        candidates: list[Any] = list(state.attributes.get("entities") or [])
-        for action in state.attributes.get("actions") or []:
-            if not isinstance(action, dict):
-                continue
-            for holder in (action, action.get("target") or {}):
-                if isinstance(holder, dict):
-                    ids = holder.get("entity_id") or []
-                    candidates.extend([ids] if isinstance(ids, str) else ids)
-        for entity_id in candidates:
-            if isinstance(entity_id, str) and entity_id.startswith("climate."):
-                found.add(entity_id)
-        return found
-
-    async def _async_apply_thermostat_to_climates(self) -> None:
-        """Bring the climates in line with the thermostat mode just chosen.
-
-        Disabling a scheduler leaves its climate as it was — a heat pump
-        cooling when "Off" is picked would keep cooling. The climates are
-        the ones targeted by thermostat-tagged schedulers:
-          * those of a scheduler tagged with the current mode are switched to
-            its HVAC mode (heat, cool, fan_only), then the enabled schedulers
-            of that mode run their current slot so the setpoint applies now
-            rather than at the next slot;
-          * every other one is turned off.
-        """
-        schedulers_per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {})
-        if not schedulers_per_mode or not self._thermostat_mode_map:
+        table: dict[str, dict[str, str]] = self._config.get(CONF_CHAUFFAGE_SCHEDULES) or {}
+        if not any((row or {}).values() for row in table.values()):
+            return
+        if not chauffage_loaded(self.hass):
+            _LOGGER.warning("ha-chauffage is not loaded: its schedule is left as it is")
             return
 
-        thermostat_tags = set(self._thermostat_mode_map.values())
-        current_tag = self._thermostat_mode
-        mode_key = (self.thermostat_mode_key or "").lower()
-        target = THERMOSTAT_KEY_TO_HVAC_MODE.get(mode_key)
-        enabled = set(schedulers_per_mode.get(self.day_mode_key or "", []))
+        thermostat_key = (self.thermostat_mode_key or "").lower()
+        switches = control_switches(self.hass)
+        if thermostat_key == "off":
+            to_pause = [
+                switch for switch in switches.values()
+                if (state := self.hass.states.get(switch)) is not None and state.state == STATE_ON
+            ]
+            if to_pause:
+                _LOGGER.info("Thermostat Off: pausing ha-chauffage on %s", sorted(to_pause))
+                await self._async_switch("turn_off", sorted(to_pause))
+                self._chauffage_paused = sorted(set(self._chauffage_paused) | set(to_pause))
+                await self._async_save_state()
+            for climate_id in sorted(switches):
+                await self._async_set_climate_hvac_mode(climate_id, "off")
+            return
 
-        active: set[str] = set()
-        others: set[str] = set()
-        to_run: list[str] = []
-        all_switches: set[str] = set()
-        for swlist in schedulers_per_mode.values():
-            all_switches.update(swlist)
-        for entity_id in sorted(all_switches):
-            state = self.hass.states.get(entity_id)
-            if state is None:
-                continue
-            tags = set(state.attributes.get("tags", []) or []) & thermostat_tags
-            if not tags:
-                continue
-            climates = self._scheduler_climates(state)
-            if current_tag in tags and mode_key != "off":
-                active |= climates
-                if entity_id in enabled:
-                    to_run.append(entity_id)
-            else:
-                others |= climates
-        others -= active
-
-        for climate_id in sorted(others):
-            await self._async_set_climate_hvac_mode(climate_id, "off")
-        if target is not None:
-            for climate_id in sorted(active):
-                await self._async_set_climate_hvac_mode(climate_id, target)
-
-        if to_run:
-            if not self.hass.services.has_service("scheduler", "run_action"):
-                _LOGGER.debug("scheduler.run_action unavailable, current slot not applied")
-                return
-            for entity_id in to_run:
+        schedule = (table.get(self.day_mode_key or "") or {}).get(thermostat_key)
+        if schedule:
+            info = await async_get_schedules(self.hass)
+            if info and info.get("rules_choice"):
+                _LOGGER.warning(
+                    "ha-chauffage has activation rules (they chose '%s'): they may activate "
+                    "another schedule than HomeShift's",
+                    info.get("rules_choice"),
+                )
+            if info is None or info.get("active_schedule") != schedule:
+                _LOGGER.info(
+                    "Activating ha-chauffage schedule '%s' (day mode %s, thermostat mode %s)",
+                    schedule, self.day_mode_key, thermostat_key,
+                )
                 try:
                     await self.hass.services.async_call(
-                        "scheduler", "run_action", {"entity_id": entity_id}, blocking=True
+                        CHAUFFAGE_DOMAIN, "activate_schedule", {"schedule": schedule}, blocking=True
                     )
                 except (HomeAssistantError, vol.Invalid) as err:
-                    _LOGGER.warning("scheduler.run_action failed for %s: %s", entity_id, err)
+                    _LOGGER.warning("chauffage.activate_schedule failed for '%s': %s", schedule, err)
+        else:
+            _LOGGER.debug(
+                "No ha-chauffage schedule for day mode %s and thermostat mode %s",
+                self.day_mode_key, thermostat_key,
+            )
+
+        if self._chauffage_paused:
+            _LOGGER.info("Resuming ha-chauffage on %s", self._chauffage_paused)
+            await self._async_switch("turn_on", list(self._chauffage_paused))
+            self._chauffage_paused = []
+            await self._async_save_state()
 
     async def _async_set_climate_hvac_mode(self, climate_id: str, hvac_mode: str) -> None:
         """Set a climate's HVAC mode, unless it is already there or cannot be."""
@@ -1542,84 +1543,71 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         await self.async_refresh()
 
     async def async_refresh_schedulers(self) -> None:
-        """Turn on scheduler switches for the active day mode, turn off all others.
+        """Apply the day mode and the thermostat mode: ha-chauffage, then the switches."""
+        await self._async_apply_chauffage()
+        await self._async_refresh_mode_switches()
 
-        The configuration maps each day mode to a list of switch entity IDs
-        (stored under CONF_SCHEDULERS_PER_MODE).  When the day mode changes we:
-          1. Collect the switches that should be ON  (active mode).
-          2. Collect the switches that should be OFF (every other mode),
-             excluding any that are also in the active list.
-          3. Fire the switch.turn_on / switch.turn_off service calls.
+    async def _async_refresh_mode_switches(self) -> None:
+        """Turn on the switches of the active day mode, and off those of the others.
+
+        The configuration maps each day mode key to a list of switches (stored
+        under CONF_SCHEDULERS_PER_MODE). A switch listed for the active mode
+        is never turned off, even if another mode lists it too.
+
+        A Scheduler schedule that sets a climate's temperature, preset or HVAC
+        mode is left alone: ha-chauffage schedules the climates now, and the
+        two would fight. A repair lists such schedules.
         """
-        schedulers_per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {})
+        per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
+        listed = {switch for switches in per_mode.values() for switch in switches or []}
+        climate_schedules = sorted(
+            switch for switch in listed
+            if (state := self.hass.states.get(switch)) is not None and drives_climate(state)
+        )
+        self._update_climate_schedules_issue(climate_schedules)
 
-        if not schedulers_per_mode:
-            _LOGGER.debug("No schedulers configured, skipping refresh")
+        if not listed:
+            _LOGGER.debug("No switches per day mode configured, skipping refresh")
             return
 
-        _LOGGER.info(
-            "Refreshing schedulers: day_mode=%s, thermostat_mode=%s",
-            self._day_mode,
-            self._thermostat_mode,
-        )
-
-        # Build activate / deactivate sets. Schedulers are stored per day mode
-        # KEY (home, work, ...): the display label depends on the language and
-        # can be renamed, so it cannot identify a mode.
         mode_key = self.day_mode_key
-        to_enable: set[str] = set(schedulers_per_mode.get(mode_key, [])) if mode_key else set()
-        to_disable: set[str] = set()
-        for mode, switches in schedulers_per_mode.items():
-            if mode != mode_key:
-                for sw in switches:
-                    if sw not in to_enable:  # never disable a shared switch
-                        to_disable.add(sw)
+        to_enable: set[str] = set(per_mode.get(mode_key, []) or []) if mode_key else set()
+        to_disable: set[str] = listed - to_enable
+        to_enable -= set(climate_schedules)
+        to_disable -= set(climate_schedules)
 
-        # For every scheduler that carries a thermostat-mode tag (e.g. "Chauffage",
-        # "Climatisation", …), only allow it when its tag matches the CURRENT
-        # thermostat mode.  A scheduler tagged for a different thermostat mode is
-        # always force-disabled, regardless of day mode.
-        # Schedulers without any thermostat tag are left untouched.
-        if self._thermostat_mode_map:
-            thermostat_tags: set[str] = set(self._thermostat_mode_map.values())
-            current_thermostat_display: str = self._thermostat_mode
-            all_switches: set[str] = set()
-            for swlist in schedulers_per_mode.values():
-                all_switches.update(swlist)
-            for entity_id in all_switches:
-                state = self.hass.states.get(entity_id)
-                if state is None:
-                    continue
-                entity_tags: list = state.attributes.get("tags", []) or []
-                entity_thermostat_tags = set(entity_tags) & thermostat_tags
-                if not entity_thermostat_tags:
-                    # No thermostat tag → follow day-mode rules only
-                    continue
-                if current_thermostat_display in entity_thermostat_tags:
-                    # Tag matches current thermostat mode → allowed
-                    continue
-                # Has thermostat tags but none match the active mode → force disable
-                _LOGGER.debug(
-                    "Thermostat '%s': force-disabling scheduler '%s' (tags=%s)",
-                    current_thermostat_display,
-                    entity_id,
-                    entity_tags,
-                )
-                to_disable.add(entity_id)
-                to_enable.discard(entity_id)
-
-        # Turn off first so we don't have conflicting schedulers briefly active
+        # Turn off first so two modes' switches are never on together
         if to_disable:
-            _LOGGER.info("Turning OFF schedulers: %s", sorted(to_disable))
+            _LOGGER.info("Turning OFF switches: %s", sorted(to_disable))
             await self._async_switch("turn_off", sorted(to_disable))
-
         if to_enable:
-            _LOGGER.info("Turning ON schedulers: %s", sorted(to_enable))
+            _LOGGER.info("Turning ON switches: %s", sorted(to_enable))
             await self._async_switch("turn_on", sorted(to_enable))
-        elif mode_key and schedulers_per_mode.get(mode_key) is not None:
-            _LOGGER.debug(
-                "No schedulers assigned to day_mode '%s' (key=%s)", self._day_mode, mode_key
-            )
+
+    def _update_climate_schedules_issue(self, climate_schedules: list[str]) -> None:
+        """Raise, or clear, the repair listing the Scheduler schedules left alone."""
+        if climate_schedules == self._climate_schedules_issue:
+            return
+        self._climate_schedules_issue = climate_schedules
+        if not climate_schedules:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SCHEDULER_CLIMATES)
+            return
+        _LOGGER.warning(
+            "Scheduler schedules acting on a climate are no longer switched by HomeShift "
+            "(ha-chauffage schedules the climates): %s",
+            climate_schedules,
+        )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_SCHEDULER_CLIMATES,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_SCHEDULER_CLIMATES,
+            translation_placeholders={"schedules": ", ".join(climate_schedules)},
+            learn_more_url="https://github.com/Gamso/homeshift/blob/main/docs/en/schedulers.md#coming-from-scheduler",
+        )
 
     async def async_open_covers(self) -> None:
         """Open the daily-schedule covers now (button / homeshift.open_covers)."""
@@ -1634,12 +1622,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
     async def _async_switch(self, service: str, entity_ids: list[str]) -> None:
         """Call switch.turn_on/turn_off and wait for it, logging a failure.
 
-        Blocking, so a failure (a scheduler switch deleted, the Scheduler
-        integration unloaded) surfaces here instead of vanishing in a
-        fire-and-forget task, and caught, so it cannot fail the coordinator
+        Blocking, so a failure (a switch deleted, its integration unloaded)
+        surfaces here instead of vanishing in a fire-and-forget task, and caught, so it cannot fail the coordinator
         update that triggered the mode change.
         """
         try:
             await self.hass.services.async_call("switch", service, {"entity_id": entity_ids}, blocking=True)
         except (HomeAssistantError, vol.Invalid) as err:
-            _LOGGER.warning("Scheduler switch.%s failed for %s: %s", service, entity_ids, err)
+            _LOGGER.warning("switch.%s failed for %s: %s", service, entity_ids, err)

@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (unreleased)
+## 3.0.0
 
 Changes since **2.2.0**.
 
@@ -12,12 +12,12 @@ Requires Home Assistant **2026.11.0** or later and, for the climate schedules, [
 - **Scheduler tags are no longer read.** A Scheduler schedule that sets a climate's temperature, preset or HVAC mode is left as it is, and a repair names it: remove it from *Switches per day mode*, then turn it off or delete it in Scheduler.
 - **Off pauses ha-chauffage.** The *Off* thermostat mode turns off ha-chauffage's **Control** switches and the climates; leaving it activates the schedule and resumes only the thermostats HomeShift paused.
 - **Leave ha-chauffage without activation rules**, or the two would pick the schedule in turn. The options page and the log say so.
+- **The *Schedules* page becomes *Switches per day mode*.** It keeps its lists and still turns on the switches of the current day mode and off the others (lights, presence simulation, a Scheduler schedule that only moves the vanes…), without the tags.
 - **Card:** the schedules panel now shows ha-chauffage's week card (`chauffage-programme-card`), and `schedule_entities` lists the thermostats to show (it listed Scheduler switches). The Scheduler card is no longer needed.
 
 ### ✨ Features
 
 - **ha-chauffage schedules** (options): a table, per day mode, of the ha-chauffage schedule for heating, cooling and ventilation. It is stored by mode key and schedule id, so renaming either keeps it. `homeshift.refresh_schedulers` applies it again.
-- **Switches per day mode** (options): any switch turned on in its day modes and off in the others (lights, presence simulation, a Scheduler schedule that only moves vanes…).
 - The card's status bar shows the active ha-chauffage schedule next to the day mode.
 
 ### 🐛 Fixes

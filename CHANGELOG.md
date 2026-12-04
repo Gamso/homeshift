@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Fixes
+
+**Climates**
+- Support the [vtherm_auto_start_stop](https://github.com/jmcollin78/vtherm_auto_start_stop) plugin, which provides the auto start/stop switch since Versatile Thermostat 11. The climate is now found on the switch's device, whatever its id, and the ids `_auto_start_stop_enable`, `_auto_start_stop_activation` and `_auto_start_stop` are recognized as well. Names like "Salon auto-start/stop activation" show as "Salon" in the card and the options.
+
 ## 2.2.0
 
 Changes since **2.1.0**.

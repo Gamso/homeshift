@@ -113,7 +113,7 @@ The number of [climates](climates.md) kept running by their setpoint right now.
 | Key | Meaning |
 | --- | --- |
 | `switch` | The auto start/stop switch |
-| `name` | Its name, without "Enable auto start/stop" |
+| `name` | Its name, without the auto start/stop suffix ("Enable auto start/stop", "auto-start/stop enable"...) |
 | `driven` | Whether HomeShift drives it in the current thermostat mode |
 | `comfort` | Whether its setpoint is on the comfort side of the threshold (`null` when not driven) |
 | `auto_start_stop` | The switch's actual state (`null` when unavailable) |

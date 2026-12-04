@@ -16,3 +16,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
+# Import homeassistant before any other plugin. It installs its httpx alias on
+# import and fails if httpx is already loaded, but pytest loads the plugins'
+# entry points in whatever order the installed packages are listed, and the
+# respx plugin imports httpx: run after run, the suite crashed at startup or
+# passed depending on that order. "-p" plugins load before the entry points.
+addopts = ["-p", "homeassistant"]

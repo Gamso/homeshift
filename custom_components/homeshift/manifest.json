@@ -2,7 +2,8 @@
   "domain": "homeshift",
   "name": "HomeShift",
   "after_dependencies": [
-    "calendar"
+    "calendar",
+    "chauffage"
   ],
   "codeowners": [
     "@Gamso"

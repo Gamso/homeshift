@@ -14,8 +14,7 @@ import {
   secondsOfDay,
   timeZone,
 } from "../time";
-import "../schedule/schedule-panel";
-import { Schedule } from "../schedule/timeline";
+import { CHAUFFAGE_SCHEDULE_SELECT } from "../schedule/schedule-panel";
 
 type CoverAction = "open" | "close";
 type SettingName = "override" | "early" | "covers";
@@ -127,8 +126,6 @@ class HomeShiftCard extends LitElement {
   @state() private _coversExpanded = false;
   /** Bumped at midnight so the "Today" / "Tomorrow" prefixes roll over. */
   @state() private _day = 0;
-  /** Every schedule of the Scheduler integration, once read (schedules panel). */
-  @state() private _schedules?: Schedule[];
   /** Whether the schedules panel covers the card. */
   @state() private _schedulesOpen = false;
   /** Whether the day mode list is open, and the option the keyboard is on. */
@@ -145,14 +142,6 @@ class HomeShiftCard extends LitElement {
     registry: unknown;
     found: ReturnType<typeof discoverEntities>;
   };
-  /** The scheduler switches of the registry object they were listed from. */
-  private _scheduleIds?: { registry: unknown; ids: string[] };
-  /** State objects of the schedule switches when the schedules were last read. */
-  private _scheduleStates?: unknown[];
-  /** Number of the latest schedules request: an older answer is ignored. */
-  private _schedulesRequest = 0;
-  /** After a failed read, not before this time (ms) is it tried again. */
-  private _schedulesRetryAt = 0;
   private _midnightTimer?: ReturnType<typeof setTimeout>;
   /** Time zone the midnight refresh was computed in. */
   private _zone?: string;
@@ -251,7 +240,6 @@ class HomeShiftCard extends LitElement {
       if (this.isConnected && timeZone(this.hass) !== this._zone) {
         this._scheduleMidnightRefresh();
       }
-      this._refreshSchedules();
       if (this._detectEntities()) return true;
     }
     if (changedProps.has("_config") || changedProps.has("preview")) return true;
@@ -261,7 +249,6 @@ class HomeShiftCard extends LitElement {
       changedProps.has("_inhibitIndex") ||
       changedProps.has("_coversExpanded") ||
       changedProps.has("_coverPending") ||
-      changedProps.has("_schedules") ||
       changedProps.has("_schedulesOpen") ||
       changedProps.has("_dayOpen") ||
       changedProps.has("_heatPumpsOpen") ||
@@ -274,9 +261,10 @@ class HomeShiftCard extends LitElement {
       if (!oldHass) return true;
       // The open panel shows the schedule switches and the room temperatures.
       if (this._schedulesOpen) return true;
-      const watchedEntities = ENTITY_FIELDS.map(
-        (field) => this._config?.[field.key],
-      ).filter(Boolean) as string[];
+      const watchedEntities = [
+        ...ENTITY_FIELDS.map((field) => this._config?.[field.key]),
+        CHAUFFAGE_SCHEDULE_SELECT,
+      ].filter(Boolean) as string[];
       return watchedEntities.some(
         (id) => oldHass.states[id] !== this.hass.states[id],
       );
@@ -637,63 +625,11 @@ class HomeShiftCard extends LitElement {
     </div>`;
   }
 
-  /**
-   * Reads the schedules again when a schedule switch changes: the Scheduler
-   * integration updates them whenever a schedule is edited, toggled or run.
-   * Without the integration the call fails and the panel stays hidden; a
-   * failed read is tried again a minute later, at the next update.
-   */
-  private _refreshSchedules() {
-    if (!this._config?.show_schedules || this.preview || !this.hass?.callWS) {
-      return;
-    }
-    const states = this._scheduleSwitchIds().map((id) => this.hass.states?.[id]);
-    const previous = this._scheduleStates;
-    if (previous) {
-      if (
-        previous.length === states.length &&
-        previous.every((state, i) => state === states[i])
-      ) {
-        return;
-      }
-    } else if (Date.now() < this._schedulesRetryAt) {
-      return;
-    }
-    this._scheduleStates = states;
-    const request = ++this._schedulesRequest;
-    this.hass
-      .callWS({ type: "scheduler" })
-      .then((schedules: Schedule[]) => {
-        if (request !== this._schedulesRequest) return;
-        this._schedules = Array.isArray(schedules) ? schedules : undefined;
-      })
-      .catch(() => {
-        if (request !== this._schedulesRequest) return;
-        this._schedules = undefined;
-        this._scheduleStates = undefined;
-        this._schedulesRetryAt = Date.now() + 60_000;
-      });
-  }
-
-  /**
-   * Entity ids of the Scheduler integration's switches, listed again only
-   * when the entity registry changes (or from the states without one).
-   */
-  private _scheduleSwitchIds(): string[] {
-    const isSchedule = (id: string) => id.startsWith("switch.schedule");
-    const registry = this.hass.entities;
-    if (!registry) return Object.keys(this.hass.states ?? {}).filter(isSchedule);
-    if (!this._scheduleIds || this._scheduleIds.registry !== registry) {
-      this._scheduleIds = { registry, ids: Object.keys(registry).filter(isSchedule) };
-    }
-    return this._scheduleIds.ids;
-  }
-
-  /** Whether a schedule is tagged with one of the day modes. */
-  private _hasDaySchedules(dayModes: string[]): boolean {
-    return (this._schedules ?? []).some((schedule) =>
-      schedule.tags?.some((tag) => dayModes.includes(tag)),
-    );
+  /** The schedule ha-chauffage runs, when the schedules panel is shown (ha-chauffage set up). */
+  private _activeSchedule(): string | undefined {
+    if (!this._config?.show_schedules || this.preview) return undefined;
+    const select = this.hass?.states?.[CHAUFFAGE_SCHEDULE_SELECT];
+    return isUsable(select) ? select.state : undefined;
   }
 
   private _toggleSchedules(open: boolean) {
@@ -708,11 +644,11 @@ class HomeShiftCard extends LitElement {
 
   /**
    * Bar at the foot of the card, and the panel it slides up over the card:
-   * a tab per day mode with the 24 h timelines of its schedules, and the
-   * scheduler card to edit them. The card keeps its height, so the
+   * ha-chauffage's week card, a tab per schedule, to read and edit the
+   * weeks. The card keeps its height, so the
    * dashboard around it does not move.
    */
-  private _renderSchedules(dayMode: string, dayModes: string[]) {
+  private _renderSchedules(dayMode: string, schedule: string) {
     const title = localize(this.hass, "schedule.title");
     const bar = (open: boolean) => html`<button
       type="button"
@@ -723,7 +659,7 @@ class HomeShiftCard extends LitElement {
     >
       <ha-icon icon="mdi:calendar-clock"></ha-icon>
       <span class="schedules-title">${title}</span>
-      <span class="schedules-mode">${dayMode}</span>
+      <span class="schedules-mode">${dayMode} · ${schedule}</span>
       <ha-icon
         class="chevron"
         icon=${open ? "mdi:chevron-down" : "mdi:chevron-up"}
@@ -746,9 +682,6 @@ class HomeShiftCard extends LitElement {
             <div class="schedules-body">
               <homeshift-schedule-panel
                 .hass=${this.hass}
-                .schedules=${this._schedules ?? []}
-                .modes=${dayModes}
-                .activeMode=${dayMode}
                 .entities=${this._config.schedule_entities ?? []}
               ></homeshift-schedule-panel>
             </div>
@@ -1436,8 +1369,8 @@ class HomeShiftCard extends LitElement {
       this._config.cover_close_time_entity,
     )?.state;
 
-    const dayModes: string[] = day.attributes?.options ?? [];
-    const showSchedules = isUsable(day) && this._hasDaySchedules(dayModes);
+    const activeSchedule = this._activeSchedule();
+    const showSchedules = isUsable(day) && activeSchedule !== undefined;
 
     // The card takes the colour of the thermostat mode in force.
     const active = this._activeThermo(thermo);
@@ -1487,7 +1420,7 @@ class HomeShiftCard extends LitElement {
             coverCloseTime,
           )}
         </div>
-        ${showSchedules ? this._renderSchedules(day.state, dayModes) : nothing}
+        ${showSchedules ? this._renderSchedules(day.state, activeSchedule!) : nothing}
       </ha-card>
     `;
   }

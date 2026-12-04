@@ -79,7 +79,7 @@ class HomeShiftCardEditor extends LitElement {
         <ha-selector
           .hass=${this.hass}
           .label=${localize(this.hass, "editor.schedule_entities")}
-          .selector=${{ entity: { multiple: true } }}
+          .selector=${{ entity: { multiple: true, domain: "climate" } }}
           .value=${this._config.schedule_entities ?? []}
           @value-changed=${(e: CustomEvent) =>
             this._onScheduleChanged(e, "schedule_entities")}

@@ -69,14 +69,12 @@ describe("localize", () => {
       )
       .join("\n");
     // Keys built at runtime: `thermostat.${key}`, `preview.${key}`,
-    // `editor.${field.key}`, `card.cover_${action}_...` and
-    // `schedule.${value.kind}`.
+    // `editor.${field.key}` and `card.cover_${action}_...`.
     const dynamic = [
       /^thermostat\./,
       /^preview\./,
       /^editor\./,
       /^card\.cover_(open|close)_(time|action|failed)$/,
-      /^schedule\.(on|off)$/,
     ];
     const unused = leafKeys(en).filter(
       (key) =>

@@ -20,6 +20,13 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 (the Go rewrite) no longer ships the JavaScript compiler
+      # API that typescript-eslint and @rollup/plugin-typescript are built on,
+      # and typescript-eslint 8 caps its peer range below 6.1. Lift this once
+      # both support it.
+      - dependency-name: typescript
+        versions: [">=7"]
 
   - package-ecosystem: pip
     directory: /

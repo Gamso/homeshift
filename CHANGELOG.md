@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0 (unreleased)
+
+Changes since **3.0.0**.
+
+### ✨ Features
+
+- **Morning opening by sun elevation.** A day mode set to `sunrise` now opens when the rising sun reaches a **Sun elevation** of your choice (Covers → Opening and closing times), the morning mirror of the evening close. The default, `-0.5°`, is sunrise (one to two minutes earlier), so nothing changes until you set it; **Not before** and the fixed times per mode stay as they are. `sensor.homeshift_cover_open_time` reports the elevation and what gave today's time (`trigger`).
+
 ## 3.0.0
 
 Changes since **2.2.0**.

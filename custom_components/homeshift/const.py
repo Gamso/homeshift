@@ -60,6 +60,27 @@ CONF_SUNRISE_EARLIEST = "sunrise_earliest"
 
 DEFAULT_SUNRISE_EARLIEST = "07:00:00"
 
+# The 'sunrise' open time is the moment the rising sun reaches
+# CONF_DAILY_COVER_OPEN_ELEVATION degrees above the horizon — the morning
+# mirror of CONF_DAILY_COVER_CLOSE_ELEVATION, on the same scale and within the
+# same bounds. Still floored at CONF_SUNRISE_EARLIEST.
+CONF_DAILY_COVER_OPEN_ELEVATION = "daily_cover_open_elevation"
+# astral's sunrise() lands at about -0.36 degrees on the scale of
+# time_at_elevation(), which the threshold uses (measured at 48.8N, every
+# season). -0.5 is the nearest value on the config flow's half-degree step:
+# one to two minutes earlier, so entries that predate the setting keep
+# opening when they did.
+DEFAULT_DAILY_COVER_OPEN_ELEVATION = -0.5
+# Reported by the Cover Open Time sensor as 'trigger': what produced today's
+# opening time. OPEN_TRIGGER_SUNRISE means the fallback stepped in because the
+# sun never reached the configured elevation; OPEN_TRIGGER_EARLIEST that the
+# "not before" floor was later than the sun; OPEN_TRIGGER_FIXED a mode set to
+# a fixed HH:MM time. None on a day the covers do not open.
+OPEN_TRIGGER_ELEVATION = "elevation"
+OPEN_TRIGGER_SUNRISE = "sunrise"
+OPEN_TRIGGER_EARLIEST = "earliest"
+OPEN_TRIGGER_FIXED = "fixed"
+
 # Daily cover schedule — native open/close of the configured covers, replacing
 # a pair of external Scheduler-integration entities. Kept separate from
 # CONF_COVER_ENTITIES (heat protection), which targets a single cover.
@@ -68,7 +89,8 @@ DEFAULT_SUNRISE_EARLIEST = "07:00:00"
 # referenced by that migration.
 CONF_DAILY_COVER_ENTITIES = "daily_cover_entities"
 # CONF_DAILY_COVER_OPEN_TIME_MAP format: "ModeKey:Value, ..." — Value is either
-# 'sunrise' (floored at CONF_SUNRISE_EARLIEST), 'skip' (never opens
+# 'sunrise' (the rising sun at CONF_DAILY_COVER_OPEN_ELEVATION, floored at
+# CONF_SUNRISE_EARLIEST), 'skip' (never opens
 # automatically that day), or a fixed 'HH:MM' time. A mode key missing from
 # the map falls back to DEFAULT_DAILY_COVER_OPEN_TIME.
 CONF_DAILY_COVER_OPEN_TIME_MAP = "daily_cover_open_time_map"
@@ -77,9 +99,10 @@ CONF_DAILY_COVER_OPEN_TIME_MAP = "daily_cover_open_time_map"
 # sun.sun's 'elevation' attribute: 0 is sunset, -6 is the end of civil
 # twilight (artificial light needed). A light level rather than a delay.
 CONF_DAILY_COVER_CLOSE_ELEVATION = "daily_cover_close_elevation"
-# Bounds offered by the config flow. Wide enough to hold every value the
-# retired sunset offset could express: +-120 minutes around sunset spans
-# roughly +21 to -22 degrees at 43N (measured with astral).
+# Bounds offered by the config flow, for the close and the open elevation
+# alike. Wide enough to hold every value the retired sunset offset could
+# express: +-120 minutes around sunset spans roughly +21 to -22 degrees at
+# 43N (measured with astral).
 CLOSE_ELEVATION_MIN = -25.0
 CLOSE_ELEVATION_MAX = 25.0
 # Reported by the Cover Close Time sensor as 'trigger'. Not a setting: the

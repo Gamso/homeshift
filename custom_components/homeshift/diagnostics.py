@@ -38,6 +38,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     }
     diagnostics["covers"] = {
         "cover_open_time": manager.cover_open_time,
+        "daily_open_trigger": manager.daily_open_trigger,
         "daily_close_time": manager.daily_close_time,
         "daily_close_trigger": manager.daily_close_trigger,
         "heat_window_start": manager.heat_window_start,

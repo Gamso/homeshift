@@ -56,6 +56,8 @@ Quand commence le prochain mode (horodatage), bascule anticipée comprise.
 
 L'heure d'ouverture du jour, `HH:MM`, ou `unknown` tant qu'elle n'est pas calculée.
 
+- **Attributs :** `sun_elevation`, l'élévation réglée pour le matin, et `trigger` : ce qui a donné l'heure du jour — `elevation`, `sunrise` un jour où le soleil ne l'a pas atteinte, `earliest` quand **Pas avant** était plus tard, `fixed` pour un mode réglé sur une heure, ou vide un jour sans ouverture
+
 ### `sensor.homeshift_cover_close_time`
 
 L'heure de fermeture du jour, `HH:MM`.

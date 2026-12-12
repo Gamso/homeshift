@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Self
 
 import voluptuous as vol
@@ -56,6 +56,8 @@ from .const import (
     CLOSE_ELEVATION_MAX,
     DEFAULT_DAILY_COVER_OPEN_TIME,
     DEFAULT_DAILY_COVER_CLOSE_ELEVATION,
+    CONF_DAILY_COVER_OPEN_ELEVATION,
+    DEFAULT_DAILY_COVER_OPEN_ELEVATION,
     CONF_SUNRISE_EARLIEST,
     DEFAULT_SUNRISE_EARLIEST,
     CONF_CLOSE_WHEN_WINDOW_SHUTS,
@@ -675,12 +677,22 @@ def _rebuild_daily_open_time_map(user_input: dict[str, Any], data: dict[str, Any
     return ", ".join(pairs)
 
 
+def _elevation(data: dict[str, Any], key: str, default: float) -> float:
+    """Return a configured sun elevation, falling back to `default`."""
+    try:
+        return float(data.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
 def _close_elevation(data: dict[str, Any]) -> float:
     """Return the configured close elevation, falling back to the default."""
-    try:
-        return float(data.get(CONF_DAILY_COVER_CLOSE_ELEVATION, DEFAULT_DAILY_COVER_CLOSE_ELEVATION))
-    except (TypeError, ValueError):
-        return DEFAULT_DAILY_COVER_CLOSE_ELEVATION
+    return _elevation(data, CONF_DAILY_COVER_CLOSE_ELEVATION, DEFAULT_DAILY_COVER_CLOSE_ELEVATION)
+
+
+def _open_elevation(data: dict[str, Any]) -> float:
+    """Return the configured open elevation, falling back to the default."""
+    return _elevation(data, CONF_DAILY_COVER_OPEN_ELEVATION, DEFAULT_DAILY_COVER_OPEN_ELEVATION)
 
 
 def _close_time_preview(hass, data: dict[str, Any]) -> dict[str, str]:
@@ -701,18 +713,37 @@ def _close_time_preview(hass, data: dict[str, Any]) -> dict[str, str]:
 
 
 def _open_at_sunrise_preview(hass, data: dict[str, Any]) -> dict[str, str]:
-    """Return the next opening of a mode set to open at sunrise, for the form text.
+    """Return tomorrow's opening of a mode set to open at sunrise, for the form text.
 
-    That is the next sunrise, held back to the "not before" time; '--:--'
-    when the sun entity gives no sunrise.
+    That is the moment the rising sun reaches the configured open elevation
+    tomorrow, held back to the "not before" time. When the location cannot
+    answer, sun.sun's next sunrise stands in, as at runtime; '--:--' when
+    neither gives a time.
     """
-    state = hass.states.get("sun.sun")
-    rising = dt_util.parse_datetime(str(state.attributes.get("next_rising") or "")) if state else None
-    if rising is None:
-        return {"open_at_sunrise": "--:--"}
-    at = dt_util.as_local(rising).strftime("%H:%M")
+    elevation = _open_elevation(data)
+    tomorrow = dt_util.now().date() + timedelta(days=1)
+    at_elevation = sun_time_at_elevation(hass, elevation, tomorrow, rising=True)
+    if at_elevation is not None:
+        at = at_elevation.strftime("%H:%M")
+    else:
+        state = hass.states.get("sun.sun")
+        rising = dt_util.parse_datetime(str(state.attributes.get("next_rising") or "")) if state else None
+        if rising is None:
+            return {"open_elevation": f"{elevation:g}", "open_at_sunrise": "--:--"}
+        at = dt_util.as_local(rising).strftime("%H:%M")
     earliest = str(data.get(CONF_SUNRISE_EARLIEST, DEFAULT_SUNRISE_EARLIEST))[:5]
-    return {"open_at_sunrise": max(at, earliest)}
+    return {"open_elevation": f"{elevation:g}", "open_at_sunrise": max(at, earliest)}
+
+
+def _elevation_reachable(hass, elevation: float, *, rising: bool) -> bool:
+    """Return True when the sun reaches `elevation` on both solstices."""
+    year = dt_util.now().year
+    # The solstices bracket the year: the shortest night is the hardest day
+    # for a threshold below the horizon, the lowest midday sun for one above.
+    return all(
+        sun_time_at_elevation(hass, elevation, solstice, rising=rising) is not None
+        for solstice in (date(year, 6, 21), date(year, 12, 21))
+    )
 
 
 def _validate_close_elevation(hass, user_input: dict[str, Any]) -> dict[str, str]:
@@ -729,14 +760,21 @@ def _validate_close_elevation(hass, user_input: dict[str, Any]) -> dict[str, str
     """
     if CONF_DAILY_COVER_CLOSE_ELEVATION not in user_input:
         return {}
+    if not _elevation_reachable(hass, _close_elevation(user_input), rising=False):
+        return {"base": "elevation_unreachable"}
+    return {}
 
-    elevation = _close_elevation(user_input)
-    year = dt_util.now().year
-    # The solstices bracket the year: the shortest night is the hardest day
-    # for a threshold below the horizon, the lowest midday sun for one above.
-    for solstice in (date(year, 6, 21), date(year, 12, 21)):
-        if sun_time_at_elevation(hass, elevation, solstice) is None:
-            return {"base": "elevation_unreachable"}
+
+def _validate_open_elevation(hass, user_input: dict[str, Any]) -> dict[str, str]:
+    """Reject an open elevation the rising sun never reaches at this location.
+
+    Same reasoning and same form-wide error as _validate_close_elevation,
+    under its own key so the message can name the morning field.
+    """
+    if CONF_DAILY_COVER_OPEN_ELEVATION not in user_input:
+        return {}
+    if not _elevation_reachable(hass, _open_elevation(user_input), rising=True):
+        return {"base": "open_elevation_unreachable"}
     return {}
 
 
@@ -746,8 +784,8 @@ DAILY_COVER_SECTIONS = ("close_section", "open_section")
 def _daily_cover_schema(hass, data: dict[str, Any]) -> vol.Schema:
     """Build the native daily cover open/close schedule form schema."""
     # The evening close and the morning open are two separate concerns, so
-    # each gets its own section: the close elevation alone, then the sunrise
-    # floor and the per-mode times.
+    # each gets its own section: the close elevation alone, then the open
+    # elevation, the sunrise floor and the per-mode times.
     close_schema = vol.Schema({
         vol.Optional(
             CONF_DAILY_COVER_CLOSE_ELEVATION,
@@ -767,6 +805,18 @@ def _daily_cover_schema(hass, data: dict[str, Any]) -> vol.Schema:
         ): selector.BooleanSelector(),
     })
     open_fields: dict = {
+        vol.Optional(
+            CONF_DAILY_COVER_OPEN_ELEVATION,
+            default=_open_elevation(data),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=CLOSE_ELEVATION_MIN,
+                max=CLOSE_ELEVATION_MAX,
+                step=0.5,
+                unit_of_measurement="°",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
         vol.Optional(
             CONF_SUNRISE_EARLIEST,
             default=data.get(CONF_SUNRISE_EARLIEST, DEFAULT_SUNRISE_EARLIEST),
@@ -1129,6 +1179,7 @@ _COVER_FORM_DEFAULTS = {
     CONF_COVER_ACTION: DEFAULT_COVER_ACTION,
     CONF_COVER_FORECAST_THRESHOLD: DEFAULT_COVER_FORECAST_THRESHOLD,
     CONF_DAILY_COVER_CLOSE_ELEVATION: DEFAULT_DAILY_COVER_CLOSE_ELEVATION,
+    CONF_DAILY_COVER_OPEN_ELEVATION: DEFAULT_DAILY_COVER_OPEN_ELEVATION,
     CONF_SUNRISE_EARLIEST: DEFAULT_SUNRISE_EARLIEST,
     CONF_CLOSE_WHEN_WINDOW_SHUTS: DEFAULT_CLOSE_WHEN_WINDOW_SHUTS,
 }
@@ -1436,7 +1487,7 @@ class _HomeShiftMenuSteps:
 
         if user_input is not None:
             flat = _flatten_sections(user_input, DAILY_COVER_SECTIONS)
-            errors = _validate_close_elevation(self.hass, flat)
+            errors = _validate_close_elevation(self.hass, flat) or _validate_open_elevation(self.hass, flat)
             if not errors:
                 flat[CONF_DAILY_COVER_OPEN_TIME_MAP] = _rebuild_daily_open_time_map(flat, data)
                 self._store("daily_cover_schedule", flat)

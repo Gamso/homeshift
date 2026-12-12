@@ -182,7 +182,7 @@
       },
       "daily_cover_schedule": {
         "title": "Opening and closing times",
-        "description": "Applies to the covers marked 🕒 in the cover list.\n\n**At {close_elevation}°, the covers will close at {close_at_elevation} tonight.**\n\n**Tomorrow, a mode opening at sunrise opens at {open_at_sunrise}.**",
+        "description": "Applies to the covers marked 🕒 in the cover list.\n\n**At {close_elevation}°, the covers will close at {close_at_elevation} tonight.**\n\n**Tomorrow, at {open_elevation}°, a mode opening at sunrise opens at {open_at_sunrise}.**",
         "sections": {
           "close_section": {
             "name": "Evening close",
@@ -198,8 +198,9 @@
           },
           "open_section": {
             "name": "Morning opening",
-            "description": "For each mode: at sunrise, no opening, or a fixed HH:MM time. Modes set the same way open together.",
+            "description": "For each mode: at sunrise, no opening, or a fixed HH:MM time. Modes set the same way open together. \"At sunrise\" opens when the sun climbs above the elevation below, but never before the \"Not before\" time.",
             "data": {
+              "daily_cover_open_elevation": "Sun elevation",
               "sunrise_earliest": "Not before",
               "daily_open_time_home": "{name_home}",
               "daily_open_time_work": "{name_work}",
@@ -207,6 +208,7 @@
               "daily_open_time_away": "{name_away}"
             },
             "data_description": {
+              "daily_cover_open_elevation": "For the modes set to open at sunrise. -0.5° (recommended) ≈ sunrise, -4° ≈ twenty to twenty-five minutes earlier, -6° = start of civil dawn. A positive value waits until the sun is up: +2° ≈ a quarter of an hour after sunrise.",
               "sunrise_earliest": "At sunrise, the covers open no earlier than this time."
             }
           }
@@ -376,6 +378,7 @@
     "error": {
       "invalid_calendar": "The specified calendar entity does not exist",
       "elevation_unreachable": "The sun does not reach this elevation every day of the year at your location. Pick a value inside the sun's yearly range — 0° is sunset, negative values are below the horizon.",
+      "open_elevation_unreachable": "The rising sun does not reach this elevation every day of the year at your location. Pick a value inside the sun's yearly range — 0° is about sunrise, negative values are below the horizon.",
       "no_climate": "No climate to read the setpoint from: pick one.",
       "no_threshold": "Set a threshold for at least one thermostat mode.",
       "duplicate_keyword": "A keyword is given for two modes: keep it in one.",
@@ -571,7 +574,7 @@
       },
       "daily_cover_schedule": {
         "title": "Opening and closing times",
-        "description": "Applies to the covers marked 🕒 in the cover list.\n\n**At {close_elevation}°, the covers will close at {close_at_elevation} tonight.**\n\n**Tomorrow, a mode opening at sunrise opens at {open_at_sunrise}.**",
+        "description": "Applies to the covers marked 🕒 in the cover list.\n\n**At {close_elevation}°, the covers will close at {close_at_elevation} tonight.**\n\n**Tomorrow, at {open_elevation}°, a mode opening at sunrise opens at {open_at_sunrise}.**",
         "sections": {
           "close_section": {
             "name": "Evening close",
@@ -587,8 +590,9 @@
           },
           "open_section": {
             "name": "Morning opening",
-            "description": "For each mode: at sunrise, no opening, or a fixed HH:MM time. Modes set the same way open together.",
+            "description": "For each mode: at sunrise, no opening, or a fixed HH:MM time. Modes set the same way open together. \"At sunrise\" opens when the sun climbs above the elevation below, but never before the \"Not before\" time.",
             "data": {
+              "daily_cover_open_elevation": "Sun elevation",
               "sunrise_earliest": "Not before",
               "daily_open_time_home": "{name_home}",
               "daily_open_time_work": "{name_work}",
@@ -596,6 +600,7 @@
               "daily_open_time_away": "{name_away}"
             },
             "data_description": {
+              "daily_cover_open_elevation": "For the modes set to open at sunrise. -0.5° (recommended) ≈ sunrise, -4° ≈ twenty to twenty-five minutes earlier, -6° = start of civil dawn. A positive value waits until the sun is up: +2° ≈ a quarter of an hour after sunrise.",
               "sunrise_earliest": "At sunrise, the covers open no earlier than this time."
             }
           }
@@ -765,6 +770,7 @@
     "error": {
       "invalid_calendar": "The specified calendar entity does not exist",
       "elevation_unreachable": "The sun does not reach this elevation every day of the year at your location. Pick a value inside the sun's yearly range — 0° is sunset, negative values are below the horizon.",
+      "open_elevation_unreachable": "The rising sun does not reach this elevation every day of the year at your location. Pick a value inside the sun's yearly range — 0° is about sunrise, negative values are below the horizon.",
       "no_climate": "No climate to read the setpoint from: pick one.",
       "no_threshold": "Set a threshold for at least one thermostat mode.",
       "duplicate_keyword": "A keyword is given for two modes: keep it in one.",

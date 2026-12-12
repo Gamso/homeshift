@@ -564,6 +564,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         return self._cover_manager.cover_open_time
 
     @property
+    def cover_open_trigger(self) -> str | None:
+        """What produced today's opening time: 'elevation', 'sunrise', 'earliest', 'fixed' or None."""
+        return self._cover_manager.daily_open_trigger
+
+    @property
     def cover_close_time(self) -> str | None:
         """Today's computed daily cover closing time (HH:MM), or None if not configured."""
         return self._cover_manager.daily_close_time

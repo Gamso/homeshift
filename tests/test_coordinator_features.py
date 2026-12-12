@@ -1631,6 +1631,25 @@ class TestIsHeatProtectionActive:
 # Daily cover schedule — compute (open/close time)
 # ---------------------------------------------------------------------------
 
+def _no_rising_elevation():
+    """Patch the rising-sun elevation lookup out; the setting one stays real.
+
+    For the tests that read sunrise from a mocked sun.sun: with the lookup
+    answering None, the opening falls back to plain sunrise, as on a day the
+    sun never reaches the morning elevation.
+    """
+    from custom_components.homeshift import cover_manager
+
+    real = cover_manager.sun_time_at_elevation
+    return patch.object(
+        cover_manager,
+        "sun_time_at_elevation",
+        side_effect=lambda hass, elevation, on_date, *, rising=False: (
+            None if rising else real(hass, elevation, on_date)
+        ),
+    )
+
+
 class TestDailyCoverScheduleCompute:
     """Verify async_compute_daily_schedule() sets cover_open_time / daily_close_time."""
 
@@ -1665,6 +1684,7 @@ class TestDailyCoverScheduleCompute:
         with (
             patch("custom_components.homeshift.cover_manager.dt_util") as mock_dt,
             patch("custom_components.homeshift.cover_manager.sunrise_time", return_value=None),
+            _no_rising_elevation(),
         ):
             from datetime import timezone, timedelta as tdelta
             tz_paris = timezone(tdelta(hours=2))
@@ -3480,27 +3500,31 @@ class TestDailyCoverCloseOnSunElevation:
         with patch("custom_components.homeshift.cover_manager.dt_util") as mock_dt:
             tz_paris = timezone(tdelta(hours=2))
             mock_dt.as_local.side_effect = lambda dt: dt.astimezone(tz_paris)
+            # Only the setting sun answers: the morning lookup (heat
+            # protection's start on this skip day) is not under test here.
             with patch(
                 "custom_components.homeshift.cover_manager.sun_time_at_elevation",
-                return_value=at_elevation,
+                side_effect=lambda *_args, rising=False: None if rising else at_elevation,
             ) as mock_at_elevation:
                 await coordinator._cover_manager.async_compute_daily_schedule(
                         datetime(2026, 7, 1, 0, 5, 0), "away"
                     )
-        return coordinator, mock_at_elevation
+        setting_calls = [call for call in mock_at_elevation.call_args_list if not call.kwargs.get("rising")]
+        assert len(setting_calls) == 1
+        return coordinator, setting_calls[0]
 
     async def test_the_close_time_is_when_the_sun_reaches_the_elevation(self):
         from datetime import time as dt_time
 
         from custom_components.homeshift.const import CLOSE_TRIGGER_ELEVATION
 
-        coordinator, mock_at_elevation = await self._run(
+        coordinator, close_call = await self._run(
             self._hass(), self._make_entry(elevation=-4.0), at_elevation=dt_time(21, 52)
         )
 
         assert coordinator._cover_manager.daily_close_time == "21:52"
         assert coordinator._cover_manager.daily_close_trigger == CLOSE_TRIGGER_ELEVATION
-        _hass_arg, elevation, on_date = mock_at_elevation.call_args.args
+        _hass_arg, elevation, on_date = close_call.args
         assert elevation == -4.0
         assert on_date == date(2026, 7, 1)
 
@@ -3509,11 +3533,11 @@ class TestDailyCoverCloseOnSunElevation:
 
         from custom_components.homeshift.const import DEFAULT_DAILY_COVER_CLOSE_ELEVATION
 
-        _coordinator, mock_at_elevation = await self._run(
+        _coordinator, close_call = await self._run(
             self._hass(), self._make_entry(), at_elevation=dt_time(21, 41)
         )
 
-        assert mock_at_elevation.call_args.args[1] == DEFAULT_DAILY_COVER_CLOSE_ELEVATION
+        assert close_call.args[1] == DEFAULT_DAILY_COVER_CLOSE_ELEVATION
 
     async def test_an_unreachable_elevation_falls_back_to_sunset_and_warns(self, caplog):
         """A threshold the sun never reaches must not leave the covers open all night."""
@@ -3534,11 +3558,11 @@ class TestDailyCoverCloseOnSunElevation:
 
         from custom_components.homeshift.const import DEFAULT_DAILY_COVER_CLOSE_ELEVATION
 
-        _coordinator, mock_at_elevation = await self._run(
+        _coordinator, close_call = await self._run(
             self._hass(), self._make_entry(elevation="nonsense"), at_elevation=dt_time(21, 52)
         )
 
-        assert mock_at_elevation.call_args.args[1] == DEFAULT_DAILY_COVER_CLOSE_ELEVATION
+        assert close_call.args[1] == DEFAULT_DAILY_COVER_CLOSE_ELEVATION
 
     async def test_the_close_timer_follows_the_elevation_time(self):
         """close_datetime — and so the one-shot timer — uses the elevation time."""
@@ -3559,6 +3583,125 @@ class TestDailyCoverCloseOnSunElevation:
         coordinator, _ = await self._run(hass, self._make_entry(), at_elevation=None)
 
         assert coordinator._cover_manager.daily_close_time is None
+
+
+class TestDailyCoverOpenOnSunElevation:
+    """A mode set to 'sunrise' opens when the rising sun reaches the configured elevation."""
+
+    def _make_entry(self, open_time_map="work:sunrise", elevation=None, earliest="07:10:00"):
+        from custom_components.homeshift.const import (
+            CONF_DAILY_COVER_ITEMS,
+            CONF_DAILY_COVER_OPEN_ELEVATION,
+            CONF_DAILY_COVER_OPEN_TIME_MAP,
+            CONF_SUNRISE_EARLIEST,
+        )
+
+        entry = make_mock_entry()
+        options = {
+            CONF_DAILY_COVER_ITEMS: _cover_items("cover.volets"),
+            CONF_DAILY_COVER_OPEN_TIME_MAP: open_time_map,
+            CONF_SUNRISE_EARLIEST: earliest,
+        }
+        if elevation is not None:
+            options[CONF_DAILY_COVER_OPEN_ELEVATION] = elevation
+        entry.options = options
+        return entry
+
+    async def _run(self, entry, rising_at, sunrise_at=None, day_mode="work"):
+        """Compute the schedule with both astral lookups stubbed out.
+
+        The rising lookup answers `rising_at`, the setting one 21:40, and the
+        plain sunrise from the location `sunrise_at`. Returns the manager and
+        the rising lookup's calls.
+        """
+        hass = make_mock_hass()
+        hass.states.get.side_effect = lambda _eid: None
+        manager = HomeShiftCoordinator(hass, entry)._cover_manager
+        manager._async_save_state = AsyncMock()
+        with (
+            patch(
+                "custom_components.homeshift.cover_manager.sun_time_at_elevation",
+                side_effect=lambda *_args, rising=False: rising_at if rising else time(21, 40),
+            ) as mock_at_elevation,
+            patch("custom_components.homeshift.cover_manager.sunrise_time", return_value=sunrise_at),
+        ):
+            await manager.async_compute_daily_schedule(datetime(2026, 7, 1, 0, 5, 0), day_mode)
+        rising_calls = [call for call in mock_at_elevation.call_args_list if call.kwargs.get("rising")]
+        return manager, rising_calls
+
+    async def test_the_open_time_is_when_the_rising_sun_reaches_the_elevation(self):
+        from custom_components.homeshift.const import OPEN_TRIGGER_ELEVATION
+
+        manager, rising_calls = await self._run(self._make_entry(elevation=2.0), rising_at=time(7, 52))
+
+        assert manager.cover_open_time == "07:52"
+        assert manager.daily_open_trigger == OPEN_TRIGGER_ELEVATION
+        _hass_arg, elevation, on_date = rising_calls[0].args
+        assert elevation == 2.0
+        assert on_date == date(2026, 7, 1)
+
+    async def test_an_entry_without_the_setting_uses_the_default(self):
+        from custom_components.homeshift.const import DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+        _manager, rising_calls = await self._run(self._make_entry(), rising_at=time(7, 52))
+
+        assert rising_calls[0].args[1] == DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+    async def test_an_unparseable_elevation_uses_the_default(self):
+        from custom_components.homeshift.const import DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+        _manager, rising_calls = await self._run(self._make_entry(elevation="nonsense"), rising_at=time(7, 52))
+
+        assert rising_calls[0].args[1] == DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+    async def test_the_not_before_time_still_floors_the_opening(self):
+        """Summer: the sun is up at 05:50, the covers wait until 07:10."""
+        from custom_components.homeshift.const import OPEN_TRIGGER_EARLIEST
+
+        manager, _ = await self._run(self._make_entry(elevation=2.0), rising_at=time(5, 50))
+
+        assert manager.cover_open_time == "07:10"
+        assert manager.daily_open_trigger == OPEN_TRIGGER_EARLIEST
+
+    async def test_an_unreachable_elevation_falls_back_to_sunrise_and_warns(self, caplog):
+        """A threshold the sun never reaches must not keep the covers shut all day."""
+        from custom_components.homeshift.const import OPEN_TRIGGER_SUNRISE
+
+        with caplog.at_level("WARNING"):
+            manager, _ = await self._run(
+                self._make_entry(elevation=10.0), rising_at=None, sunrise_at=time(8, 41)
+            )
+
+        assert manager.cover_open_time == "08:41"
+        assert manager.daily_open_trigger == OPEN_TRIGGER_SUNRISE
+        assert "opening at sunrise instead" in caplog.text
+
+    async def test_no_location_and_no_sun_entity_leaves_the_opening_unset(self):
+        manager, _ = await self._run(self._make_entry(), rising_at=None, sunrise_at=None)
+
+        assert manager.cover_open_time is None
+        assert manager.daily_open_trigger is None
+
+    async def test_a_fixed_time_mode_ignores_the_sun(self):
+        from custom_components.homeshift.const import OPEN_TRIGGER_FIXED
+
+        manager, rising_calls = await self._run(
+            self._make_entry(open_time_map="home:06:30"), rising_at=time(7, 52), day_mode="home"
+        )
+
+        assert manager.cover_open_time == "06:30"
+        assert manager.daily_open_trigger == OPEN_TRIGGER_FIXED
+        assert rising_calls == []
+
+    async def test_a_skip_day_has_no_trigger_but_heat_protection_follows_the_elevation(self):
+        """'skip' stops the opening; heat protection still starts at the morning elevation."""
+        manager, _ = await self._run(
+            self._make_entry(open_time_map="away:skip"), rising_at=time(7, 52), day_mode="away"
+        )
+
+        assert manager.cover_open_time is None
+        assert manager.daily_open_trigger is None
+        assert manager.heat_window_start == "07:52"
 
 
 class TestSunTimeAtElevation:
@@ -3603,6 +3746,38 @@ class TestSunTimeAtElevation:
         hass = self._hass(latitude=78.2, longitude=15.6, time_zone="Arctic/Longyearbyen")
 
         assert sun_time_at_elevation(hass, -4, date(2026, 6, 21)) is None
+
+    def test_the_rising_sun_reaches_a_higher_elevation_later(self):
+        """In the morning the sun climbs: -4° comes before +2°, both before noon."""
+        from custom_components.homeshift.cover_manager import sun_time_at_elevation
+
+        hass = self._hass()
+        dawn = sun_time_at_elevation(hass, -4, date(2026, 6, 21), rising=True)
+        risen = sun_time_at_elevation(hass, 2, date(2026, 6, 21), rising=True)
+
+        assert dawn is not None and risen is not None
+        assert dawn < risen < time(12, 0)
+
+    def test_the_default_open_elevation_matches_sunrise(self):
+        """The default keeps an untouched entry opening when it did: within a few minutes of sunrise."""
+        from zoneinfo import ZoneInfo
+
+        from homeassistant.util import dt as dt_util
+
+        from custom_components.homeshift.const import DEFAULT_DAILY_COVER_OPEN_ELEVATION
+        from custom_components.homeshift.cover_manager import sun_time_at_elevation, sunrise_time
+
+        previous = dt_util.get_default_time_zone()
+        dt_util.set_default_time_zone(ZoneInfo("Europe/Paris"))
+        try:
+            hass = self._hass()
+            for day in (date(2026, 3, 21), date(2026, 6, 21), date(2026, 12, 21)):
+                at_default = sun_time_at_elevation(hass, DEFAULT_DAILY_COVER_OPEN_ELEVATION, day, rising=True)
+                sunrise = sunrise_time(hass, day)
+                gap = datetime.combine(day, sunrise) - datetime.combine(day, at_default)
+                assert timedelta(0) <= gap <= timedelta(minutes=3), (day, gap)
+        finally:
+            dt_util.set_default_time_zone(previous)
 
 
 # ---------------------------------------------------------------------------

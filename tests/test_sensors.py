@@ -817,6 +817,44 @@ class TestCoverCloseTimeSensor:
         }
 
 
+class TestCoverOpenTimeSensor:
+    """The sensor reports today's opening time and what produced it."""
+
+    def _sensor(self, options, trigger=None, open_time="07:52"):
+        from custom_components.homeshift.sensor import HomeShiftCoverOpenTimeSensor
+
+        entry = make_mock_entry()
+        entry.options = options
+        coordinator = HomeShiftCoordinator(make_mock_hass(), entry)
+        coordinator._cover_manager.cover_open_time = open_time
+        coordinator._cover_manager.daily_open_trigger = trigger
+        return HomeShiftCoverOpenTimeSensor(coordinator, entry)
+
+    def test_native_value_is_the_opening_time(self):
+        assert self._sensor({}).native_value == "07:52"
+
+    def test_the_attributes_report_the_elevation_and_the_trigger(self):
+        from custom_components.homeshift.const import (
+            CONF_DAILY_COVER_OPEN_ELEVATION,
+            OPEN_TRIGGER_EARLIEST,
+        )
+
+        sensor = self._sensor({CONF_DAILY_COVER_OPEN_ELEVATION: 2.0}, trigger=OPEN_TRIGGER_EARLIEST)
+
+        assert sensor.extra_state_attributes == {"sun_elevation": 2.0, "trigger": OPEN_TRIGGER_EARLIEST}
+
+    def test_an_untouched_entry_reports_the_default_elevation(self):
+        """A day without opening (or nothing computed yet) has no trigger."""
+        from custom_components.homeshift.const import DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+        sensor = self._sensor({}, trigger=None, open_time=None)
+
+        assert sensor.extra_state_attributes == {
+            "sun_elevation": DEFAULT_DAILY_COVER_OPEN_ELEVATION,
+            "trigger": None,
+        }
+
+
 class TestCoversLeftOpenSensor:
     """The problem sensor that names the covers the evening close skipped."""
 

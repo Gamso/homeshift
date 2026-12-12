@@ -17,7 +17,7 @@ HomeShift opens and closes covers every day without any Scheduler entity, keeps 
 Once a day, shortly after midnight, HomeShift computes today's times:
 
 - **Opening**, per [day mode](day-modes.md), one field per mode under **Morning opening**:
-  - `sunrise`: at sunrise, but never before **Not before** (`07:00` by default),
+  - `sunrise`: when the rising sun reaches the **Sun elevation** of the morning opening (sunrise by default), but never before **Not before** (`07:00` by default), see [When the covers open at sunrise](#when-the-covers-open-at-sunrise),
   - `skip`: no opening that day (the covers stay as they are; heat protection still runs),
   - a fixed time, `HH:MM` (`08:30` by default).
 - **Closing**, the same for every mode: when the setting sun reaches the **Sun elevation** of the evening close, see [When the covers close](#when-the-covers-close).
@@ -39,6 +39,7 @@ Under **Covers → Opening and closing times**. The page tells tonight's closing
 | Field | Default | What it does |
 | --- | --- | --- |
 | **Morning opening**, one field per day mode | `08:30` | `sunrise`, `skip` (no opening) or a time `HH:MM` |
+| **Sun elevation** (morning opening) | `-0.5°` | A `sunrise` opening happens when the rising sun reaches it, see below |
 | **Not before** | `07:00` | The earliest a `sunrise` opening can be, and the start of heat protection on a `skip` day |
 | **Sun elevation** (evening close) | `-2°` | The covers close when the setting sun reaches it, see below |
 | **Close as soon as the window is shut** | off | See [Closing once the window is shut](#closing-once-the-window-is-shut) |
@@ -58,6 +59,23 @@ The covers close when the setting sun reaches the **Sun elevation** (evening clo
 The "roughly" column is a mid-latitude approximation: the delay shifts a little with latitude and season, the light level does not. The form turns the value into tonight's time at your location (**At -2°, the covers will close at 21:41 tonight.**).
 
 The form refuses an elevation the sun never reaches at your location (a positive value the midwinter sun stays below, anything above the polar circle in June). Should it become unreachable anyway (a home that moved, an entry restored elsewhere), the covers close at plain sunset and a warning is logged.
+
+### When the covers open at sunrise
+
+A mode set to `sunrise` opens the covers when the rising sun reaches the **Sun elevation** of the morning opening, on the same scale as the close. Morning and evening work the same way: a light level, which follows the seasons.
+
+| Elevation | Roughly | Light |
+| --- | --- | --- |
+| `-6°` | Sunrise − ~30-45 min | Start of civil dawn, still dark |
+| `-4°` | Sunrise − ~20-25 min | Dawn, the room gets lighter |
+| `-0.5°` *(default)* | Sunrise | The sun touches the horizon |
+| `+2°` | Sunrise + ~15-20 min | The sun is up |
+
+`-0.5°` is the half degree closest to sunrise (one to two minutes earlier): an entry that sets nothing opens as before.
+
+The resulting time is never before **Not before**: in summer the sun often rises earlier, and that time decides. Modes set to a fixed time or to `skip` are not affected. The form tells tomorrow's opening (**Tomorrow, at -0.5°, a mode opening at sunrise opens at 08:42.**).
+
+As for the close, the form refuses an elevation the rising sun does not reach every day at your location; should it become unreachable anyway, the covers open at plain sunrise and a warning is logged.
 
 ## The covers
 

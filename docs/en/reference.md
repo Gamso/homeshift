@@ -56,6 +56,8 @@ When the next mode starts (timestamp), the early switch included.
 
 Today's opening time, `HH:MM`, or `unknown` until computed.
 
+- **Attributes:** `sun_elevation`, the configured morning elevation, and `trigger`: what gave today's time — `elevation`, `sunrise` on a day the sun never reached it, `earliest` when **Not before** was later, `fixed` for a mode set to a time, or empty on a day the covers do not open
+
 ### `sensor.homeshift_cover_close_time`
 
 Today's closing time, `HH:MM`.

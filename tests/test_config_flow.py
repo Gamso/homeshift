@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime, time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import voluptuous as vol
@@ -19,6 +19,7 @@ from custom_components.homeshift.const import (
     CONF_COVER_TEMP_SENSOR,
     CONF_COVER_TEMP_THRESHOLD,
     CONF_DAILY_COVER_CLOSE_ELEVATION,
+    CONF_DAILY_COVER_OPEN_ELEVATION,
     CONF_DAILY_COVER_ITEMS,
     CONF_ITEM_COVER,
     CONF_DAILY_COVER_OPEN_TIME_MAP,
@@ -28,6 +29,7 @@ from custom_components.homeshift.const import (
     CONF_SCHEDULERS_PER_MODE,
     CONF_SUNRISE_EARLIEST,
     DEFAULT_DAILY_COVER_CLOSE_ELEVATION,
+    DEFAULT_DAILY_COVER_OPEN_ELEVATION,
     DEFAULT_DAILY_COVER_OPEN_TIME,
     DEFAULT_DAY_MODE_MAP,
 )
@@ -1535,6 +1537,64 @@ class TestValidateCloseElevation:
         assert cf._validate_close_elevation(hass, {"daily_open_time_home": "sunrise"}) == {}
 
 
+class TestOpenElevationField:
+    """The morning opening has its own elevation, validated like the close one."""
+
+    def test_the_field_is_offered_with_the_default(self):
+        schema = cf._daily_cover_schema(_make_hass(), {CONF_DAY_MODE_MAP: DEFAULT_DAY_MODE_MAP})
+        marker = _markers(schema)[CONF_DAILY_COVER_OPEN_ELEVATION]
+
+        assert marker.default() == DEFAULT_DAILY_COVER_OPEN_ELEVATION
+
+    def test_the_field_shows_the_stored_value(self):
+        schema = cf._daily_cover_schema(
+            _make_hass(), {CONF_DAY_MODE_MAP: DEFAULT_DAY_MODE_MAP, CONF_DAILY_COVER_OPEN_ELEVATION: 2.5}
+        )
+
+        assert _markers(schema)[CONF_DAILY_COVER_OPEN_ELEVATION].default() == 2.5
+
+    def test_every_usual_value_is_valid_at_mid_latitude(self):
+        hass = _located_hass(43.45, 5.47)
+        for elevation in (-6, -4, -0.5, 0, 2, 10):
+            assert cf._validate_open_elevation(hass, {CONF_DAILY_COVER_OPEN_ELEVATION: elevation}) == {}, elevation
+
+    def test_the_polar_day_rejects_a_below_horizon_value(self):
+        hass = _located_hass(78.2, 15.6, "Arctic/Longyearbyen")
+
+        errors = cf._validate_open_elevation(hass, {CONF_DAILY_COVER_OPEN_ELEVATION: -0.5})
+
+        assert errors == {"base": "open_elevation_unreachable"}
+
+    def test_a_submission_without_the_field_is_not_validated(self):
+        hass = _located_hass(78.2, 15.6, "Arctic/Longyearbyen")
+
+        assert cf._validate_open_elevation(hass, {"daily_open_time_home": "sunrise"}) == {}
+
+    async def test_the_step_rejects_an_unreachable_open_elevation(self):
+        flow = cf.HomeShiftConfigFlow()
+        flow.hass = _located_hass(59.9, 10.75, "Europe/Oslo")
+        flow._data[CONF_DAY_MODE_MAP] = "home:Home"
+
+        result = await flow.async_step_daily_cover_schedule(
+            {CONF_DAILY_COVER_CLOSE_ELEVATION: -2.0, CONF_DAILY_COVER_OPEN_ELEVATION: 10.0, "daily_open_time_home": "sunrise"}
+        )
+
+        assert result["errors"] == {"base": "open_elevation_unreachable"}
+        assert CONF_DAILY_COVER_OPEN_ELEVATION not in flow._data
+
+    async def test_a_valid_open_elevation_is_stored(self):
+        flow = cf.HomeShiftConfigFlow()
+        flow.hass = _located_hass(43.45, 5.47)
+        flow._data[CONF_DAY_MODE_MAP] = "home:Home"
+
+        result = await flow.async_step_daily_cover_schedule(
+            {CONF_DAILY_COVER_CLOSE_ELEVATION: -2.0, CONF_DAILY_COVER_OPEN_ELEVATION: 2.0, "daily_open_time_home": "sunrise"}
+        )
+
+        assert result["step_id"] == "covers_menu"
+        assert flow._data[CONF_DAILY_COVER_OPEN_ELEVATION] == 2.0
+
+
 class TestDailyCoverScheduleStepRejectsAnUnreachableElevation:
     """Both flows surface the error on the field instead of storing the value."""
 
@@ -1759,17 +1819,41 @@ class TestHeatPumpSteps:
 class TestPreviewsAndCurrentValues:
     """What the forms show beside the fields: tomorrow's sunrise opening, a climate's setpoint."""
 
+    def test_sunrise_opening_is_the_rising_sun_at_the_elevation_tomorrow(self):
+        hass = _make_hass()
+        with (
+            patch.object(cf, "sun_time_at_elevation", return_value=time(7, 52)) as mock_at_elevation,
+            patch.object(cf.dt_util, "now", return_value=datetime(2026, 11, 7, 15, 0)),
+        ):
+            preview = cf._open_at_sunrise_preview(hass, {CONF_DAILY_COVER_OPEN_ELEVATION: 2.0})
+
+        assert preview == {"open_elevation": "2", "open_at_sunrise": "07:52"}
+        _hass, elevation, on_date = mock_at_elevation.call_args.args
+        assert (elevation, on_date) == (2.0, date(2026, 11, 8))
+        assert mock_at_elevation.call_args.kwargs == {"rising": True}
+
     def test_sunrise_opening_is_held_back_to_the_earliest_time(self):
         hass = _make_hass()
+        with patch.object(cf, "sun_time_at_elevation", return_value=time(5, 50)):
+            preview = cf._open_at_sunrise_preview(hass, {CONF_SUNRISE_EARLIEST: "07:00:00"})
+
+        assert preview == {"open_elevation": f"{DEFAULT_DAILY_COVER_OPEN_ELEVATION:g}", "open_at_sunrise": "07:00"}
+
+    def test_sun_sun_stands_in_when_the_location_cannot_answer(self):
+        hass = _make_hass()
         hass.states.get.return_value = _state({"next_rising": "2026-11-07T05:42:00+00:00"})
-        with patch.object(cf.dt_util, "as_local", lambda value: value):
-            assert cf._open_at_sunrise_preview(hass, {CONF_SUNRISE_EARLIEST: "07:00:00"}) == {"open_at_sunrise": "07:00"}
-            assert cf._open_at_sunrise_preview(hass, {CONF_SUNRISE_EARLIEST: "05:00:00"}) == {"open_at_sunrise": "05:42"}
+        with (
+            patch.object(cf, "sun_time_at_elevation", return_value=None),
+            patch.object(cf.dt_util, "as_local", lambda value: value),
+        ):
+            assert cf._open_at_sunrise_preview(hass, {CONF_SUNRISE_EARLIEST: "07:00:00"})["open_at_sunrise"] == "07:00"
+            assert cf._open_at_sunrise_preview(hass, {CONF_SUNRISE_EARLIEST: "05:00:00"})["open_at_sunrise"] == "05:42"
 
     def test_sunrise_opening_without_the_sun_entity(self):
         hass = _make_hass()
         hass.states.get.return_value = None
-        assert cf._open_at_sunrise_preview(hass, {}) == {"open_at_sunrise": "--:--"}
+        with patch.object(cf, "sun_time_at_elevation", return_value=None):
+            assert cf._open_at_sunrise_preview(hass, {})["open_at_sunrise"] == "--:--"
 
     def test_the_setpoint_of_the_climate_deduced_from_the_switch(self):
         hass = _make_hass()

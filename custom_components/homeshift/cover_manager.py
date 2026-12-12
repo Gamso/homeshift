@@ -59,6 +59,12 @@ from .const import (
     CLOSE_TRIGGER_ELEVATION,
     DEFAULT_DAILY_COVER_OPEN_TIME,
     DEFAULT_DAILY_COVER_CLOSE_ELEVATION,
+    CONF_DAILY_COVER_OPEN_ELEVATION,
+    DEFAULT_DAILY_COVER_OPEN_ELEVATION,
+    OPEN_TRIGGER_ELEVATION,
+    OPEN_TRIGGER_SUNRISE,
+    OPEN_TRIGGER_EARLIEST,
+    OPEN_TRIGGER_FIXED,
     CONF_SUNRISE_EARLIEST,
     DEFAULT_SUNRISE_EARLIEST,
     parse_key_value_map,
@@ -168,14 +174,18 @@ def elevation_for_sunset_offset(hass: HomeAssistant, offset_minutes: int, year: 
     return round(sum(elevations) / len(elevations) * 2) / 2
 
 
-def sun_time_at_elevation(hass: HomeAssistant, elevation: float, on_date: date) -> dt_time | None:
-    """Return the local time the setting sun reaches `elevation` on `on_date`.
+def sun_time_at_elevation(
+    hass: HomeAssistant, elevation: float, on_date: date, *, rising: bool = False
+) -> dt_time | None:
+    """Return the local time the sun reaches `elevation` on `on_date`.
 
+    The setting sun by default, the rising one with `rising=True`.
     `elevation` is in degrees above the horizon, the same scale as the
-    'elevation' attribute of sun.sun: 0 is sunset, negative values are below
-    it. Returns None when the sun never reaches that elevation on its way
-    down that day (polar latitudes, or a positive threshold in mid-winter),
-    so callers can fall back to sunset + offset.
+    'elevation' attribute of sun.sun: 0 is sunset (or sunrise), negative
+    values are below it. Returns None when the sun never reaches that
+    elevation that day in that direction (polar latitudes, or a positive
+    threshold in mid-winter), so callers can fall back to plain sunset or
+    sunrise.
 
     Lives at module level so the config flow can preview the resulting time
     without building a CoverManager.
@@ -185,7 +195,7 @@ def sun_time_at_elevation(hass: HomeAssistant, elevation: float, on_date: date) 
             _astral_observer(hass),
             elevation,
             date=on_date,
-            direction=SunDirection.SETTING,
+            direction=SunDirection.RISING if rising else SunDirection.SETTING,
         )
     except (ValueError, TypeError, AttributeError) as err:
         _LOGGER.debug("No sun elevation of %s on %s: %s", elevation, on_date, err)
@@ -246,6 +256,10 @@ class CoverManager:
         # unreachable today. The Cover Close Time sensor reports it, so a
         # fallback night is visible rather than silent.
         self.daily_close_trigger: str | None = None
+        # What produced cover_open_time — one of the OPEN_TRIGGER_* values,
+        # or None on a day the covers do not open. Reported by the Cover Open
+        # Time sensor, for the same reason.
+        self.daily_open_trigger: str | None = None
         # The covers tonight's close had to leave up, as {cover: window sensor}.
         # Persisted so the warning entity survives a restart, and reset when a
         # new calendar day is computed — not when the window is closed, since
@@ -908,7 +922,8 @@ class CoverManager:
         """Compute today's open/close times for the native daily cover schedule.
 
         The open time is resolved from CONF_DAILY_COVER_OPEN_TIME_MAP for
-        today's day_mode_key: 'sunrise' (floored at CONF_SUNRISE_EARLIEST),
+        today's day_mode_key: 'sunrise' (the rising sun at
+        CONF_DAILY_COVER_OPEN_ELEVATION, floored at CONF_SUNRISE_EARLIEST),
         'skip' (no automatic opening today — sets cover_open_time to None),
         or a fixed 'HH:MM' time. A mode missing from the map falls back to
         DEFAULT_DAILY_COVER_OPEN_TIME.
@@ -938,24 +953,24 @@ class CoverManager:
         open_time_map = parse_key_value_map(self._config.get(CONF_DAILY_COVER_OPEN_TIME_MAP, ""))
         raw_value = open_time_map.get(day_mode_key or "", DEFAULT_DAILY_COVER_OPEN_TIME).strip().lower()
 
-        if raw_value == "skip":
-            self.cover_open_time = None
-        elif raw_value == "sunrise":
-            target = self._sunrise_open_time(now.date())
+        self.cover_open_time = None
+        self.daily_open_trigger = None
+        if raw_value == "sunrise":
+            target, trigger = self._sunrise_open_time(now.date())
             if target is not None:
                 self.cover_open_time = target.strftime("%H:%M")
+                self.daily_open_trigger = trigger
             else:
                 _LOGGER.warning("Daily cover schedule: could not determine sunrise/earliest open time")
-                self.cover_open_time = None
-        else:
+        elif raw_value != "skip":
             open_time = _parse_time_str(raw_value)
             if open_time is not None:
                 self.cover_open_time = open_time.strftime("%H:%M")
+                self.daily_open_trigger = OPEN_TRIGGER_FIXED
             else:
                 _LOGGER.warning(
                     "Daily cover schedule: could not parse open time '%s' for mode '%s'", raw_value, day_mode_key
                 )
-                self.cover_open_time = None
 
         close_time = self._resolve_close_time(now)
         self.daily_close_time = close_time.strftime("%H:%M") if close_time is not None else None
@@ -964,29 +979,58 @@ class CoverManager:
         # time (or the earliest allowed one when sunrise is unknown).
         fallback = None
         if self.cover_open_time is None:
-            fallback = self._sunrise_open_time(now.date()) or _parse_time_str(
+            fallback = self._sunrise_open_time(now.date())[0] or _parse_time_str(
                 self._config.get(CONF_SUNRISE_EARLIEST, DEFAULT_SUNRISE_EARLIEST)
             )
         self._heat_window_fallback = fallback.strftime("%H:%M") if fallback is not None else None
 
         _LOGGER.info(
-            "Daily cover schedule: open_time=%s, close_time=%s via %s (day_mode=%s)",
+            "Daily cover schedule: open_time=%s via %s, close_time=%s via %s (day_mode=%s)",
             self.cover_open_time,
+            self.daily_open_trigger,
             self.daily_close_time,
             self.daily_close_trigger,
             day_mode_key,
         )
 
-    def _sunrise_open_time(self, on_date: date) -> dt_time | None:
-        """Return sunrise on `on_date` floored at CONF_SUNRISE_EARLIEST, or None when unknown.
+    def _open_elevation(self) -> float:
+        """Return the configured open elevation in degrees, or its default."""
+        try:
+            return float(self._config.get(CONF_DAILY_COVER_OPEN_ELEVATION, DEFAULT_DAILY_COVER_OPEN_ELEVATION))
+        except (TypeError, ValueError):
+            return DEFAULT_DAILY_COVER_OPEN_ELEVATION
 
-        Falls back to sun.sun's next_rising when the location cannot give one.
+    def _sunrise_open_time(self, on_date: date) -> tuple[dt_time | None, str | None]:
+        """Return the 'sunrise' opening time on `on_date` and what produced it.
+
+        The moment the rising sun reaches CONF_DAILY_COVER_OPEN_ELEVATION,
+        floored at CONF_SUNRISE_EARLIEST. When the sun never gets there that
+        day, plain sunrise stands in — from the location, else from sun.sun's
+        next_rising — so an unreachable threshold cannot keep the covers shut
+        all day; like the close, the config flow refuses such a value, so this
+        is a safety net. Returns (None, None) when neither is known.
         """
-        sunrise = sunrise_time(self._hass, on_date) or self._get_next_sun_time("next_rising")
+        elevation = self._open_elevation()
+        sun = sun_time_at_elevation(self._hass, elevation, on_date, rising=True)
+        trigger = OPEN_TRIGGER_ELEVATION
+        if sun is None:
+            trigger = OPEN_TRIGGER_SUNRISE
+            sun = sunrise_time(self._hass, on_date)
+            if sun is not None:
+                # The location answers, so the threshold really is out of reach.
+                _LOGGER.warning(
+                    "Daily cover schedule: the sun never reaches %s° on %s — opening at sunrise instead",
+                    elevation,
+                    on_date,
+                )
+            else:
+                sun = self._get_next_sun_time("next_rising")
         earliest = _parse_time_str(self._config.get(CONF_SUNRISE_EARLIEST, DEFAULT_SUNRISE_EARLIEST))
-        if sunrise is None or earliest is None:
-            return None
-        return max(sunrise, earliest)
+        if sun is None or earliest is None:
+            return None, None
+        if earliest > sun:
+            return earliest, OPEN_TRIGGER_EARLIEST
+        return sun, trigger
 
     def opened_on(self, day: date) -> bool:
         """Return True once the scheduled morning open has run on `day`."""

@@ -17,7 +17,7 @@ HomeShift ouvre et ferme les volets chaque jour sans aucune entité Scheduler, l
 Une fois par jour, peu après minuit, HomeShift calcule les horaires du jour :
 
 - **Ouverture**, selon le [mode du jour](day-modes.md), un champ par mode sous **Ouverture du matin** :
-  - `sunrise` : au lever du soleil, mais jamais avant **Pas avant** (`07:00` par défaut),
+  - `sunrise` : quand le soleil levant atteint l'**Élévation du soleil** de l'ouverture du matin (le lever du soleil par défaut), mais jamais avant **Pas avant** (`07:00` par défaut), voir [Quand les volets s'ouvrent au lever du soleil](#quand-les-volets-souvrent-au-lever-du-soleil),
   - `skip` : pas d'ouverture ce jour-là (les volets restent comme ils sont ; la protection contre la chaleur fonctionne quand même),
   - une heure fixe, `HH:MM` (`08:30` par défaut).
 - **Fermeture**, la même pour tous les modes : quand le soleil couchant atteint l'**Élévation du soleil** de la fermeture du soir, voir [Quand les volets se ferment](#quand-les-volets-se-ferment).
@@ -39,6 +39,7 @@ Dans **Volets → Horaires d'ouverture et de fermeture**. La page indique l'heur
 | Champ | Défaut | Rôle |
 | --- | --- | --- |
 | **Ouverture du matin**, un champ par mode du jour | `08:30` | `sunrise`, `skip` (pas d'ouverture) ou une heure `HH:MM` |
+| **Élévation du soleil** (ouverture du matin) | `-0.5°` | Une ouverture `sunrise` a lieu quand le soleil levant l'atteint, voir ci-dessous |
 | **Pas avant** | `07:00` | L'heure la plus tôt d'une ouverture `sunrise`, et le début de la protection contre la chaleur un jour `skip` |
 | **Élévation du soleil** (fermeture du soir) | `-2°` | Les volets se ferment quand le soleil couchant l'atteint, voir ci-dessous |
 | **Fermer dès que la fenêtre se referme** | désactivé | Voir [Fermer dès que la fenêtre se referme](#fermer-dès-que-la-fenêtre-se-referme) |
@@ -58,6 +59,23 @@ Les volets se ferment quand le soleil couchant atteint l'**Élévation du soleil
 La colonne « environ » vaut pour les latitudes moyennes : le délai varie un peu selon la latitude et la saison, le niveau de lumière non. Le formulaire traduit la valeur en heure de ce soir chez vous (**À -2°, les volets fermeront à 21:41 ce soir.**).
 
 Le formulaire refuse une élévation que le soleil n'atteint jamais chez vous (une valeur positive sous laquelle reste le soleil d'hiver, n'importe quelle valeur au-delà du cercle polaire en juin). Si elle devient malgré tout inatteignable (maison qui a déménagé, entrée restaurée ailleurs), les volets se ferment au coucher du soleil et un avertissement est journalisé.
+
+### Quand les volets s'ouvrent au lever du soleil
+
+Un mode réglé sur `sunrise` ouvre les volets quand le soleil levant atteint l'**Élévation du soleil** de l'ouverture du matin, sur la même échelle que la fermeture. C'est le même principe le matin que le soir : un niveau de lumière, qui suit les saisons.
+
+| Élévation | Environ | Lumière |
+| --- | --- | --- |
+| `-6°` | Lever − ~30-45 min | Début de l'aube civile, il fait encore sombre |
+| `-4°` | Lever − ~20-25 min | L'aube, la pièce s'éclaire |
+| `-0.5°` *(défaut)* | Lever du soleil | Le soleil touche l'horizon |
+| `+2°` | Lever + ~15-20 min | Le soleil est levé |
+
+`-0.5°` est le demi-degré le plus proche du lever du soleil (une à deux minutes avant) : une entrée qui ne règle rien ouvre comme avant.
+
+L'heure obtenue n'est jamais avant **Pas avant** : en été, le soleil se lève souvent plus tôt et c'est alors cette heure qui décide. Les modes réglés sur une heure fixe ou sur `skip` ne sont pas concernés. Le formulaire indique l'ouverture de demain (**Demain, à -0.5°, un mode qui s'ouvre au lever du soleil s'ouvrira à 08:42.**).
+
+Comme pour la fermeture, le formulaire refuse une élévation que le soleil levant n'atteint pas tous les jours chez vous ; si elle devient malgré tout inatteignable, les volets s'ouvrent au lever du soleil et un avertissement est journalisé.
 
 ## Les volets
 

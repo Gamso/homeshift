@@ -182,7 +182,7 @@
       },
       "daily_cover_schedule": {
         "title": "Horaires d'ouverture et de fermeture",
-        "description": "S'applique aux volets marqués 🕒 dans la liste des volets.\n\n**À {close_elevation}°, les volets fermeront à {close_at_elevation} ce soir.**\n\n**Demain, un mode qui s'ouvre au lever du soleil s'ouvrira à {open_at_sunrise}.**",
+        "description": "S'applique aux volets marqués 🕒 dans la liste des volets.\n\n**À {close_elevation}°, les volets fermeront à {close_at_elevation} ce soir.**\n\n**Demain, à {open_elevation}°, un mode qui s'ouvre au lever du soleil s'ouvrira à {open_at_sunrise}.**",
         "sections": {
           "close_section": {
             "name": "Fermeture du soir",
@@ -198,8 +198,9 @@
           },
           "open_section": {
             "name": "Ouverture du matin",
-            "description": "Pour chaque mode : au lever du soleil, pas d'ouverture, ou une heure fixe HH:MM. Les modes réglés pareil s'ouvrent ensemble.",
+            "description": "Pour chaque mode : au lever du soleil, pas d'ouverture, ou une heure fixe HH:MM. Les modes réglés pareil s'ouvrent ensemble. « Au lever du soleil » ouvre quand le soleil monte au-dessus de l'élévation ci-dessous, mais jamais avant l'heure « Pas avant ».",
             "data": {
+              "daily_cover_open_elevation": "Élévation du soleil",
               "sunrise_earliest": "Pas avant",
               "daily_open_time_home": "{name_home}",
               "daily_open_time_work": "{name_work}",
@@ -207,6 +208,7 @@
               "daily_open_time_away": "{name_away}"
             },
             "data_description": {
+              "daily_cover_open_elevation": "Pour les modes réglés « au lever du soleil ». -0,5° (recommandé) ≈ lever du soleil, -4° ≈ vingt à vingt-cinq minutes avant, -6° = début de l'aube civile. Une valeur positive attend que le soleil soit levé : +2° ≈ un quart d'heure après le lever.",
               "sunrise_earliest": "Au lever du soleil, les volets s'ouvrent au plus tôt à cette heure."
             }
           }
@@ -376,6 +378,7 @@
     "error": {
       "invalid_calendar": "L'entité calendrier spécifiée n'existe pas",
       "elevation_unreachable": "À votre position, le soleil n'atteint pas cette élévation tous les jours de l'année. Choisissez une valeur dans l'amplitude annuelle du soleil — 0° = coucher du soleil, les valeurs négatives sont sous l'horizon.",
+      "open_elevation_unreachable": "À votre position, le soleil levant n'atteint pas cette élévation tous les jours de l'année. Choisissez une valeur dans l'amplitude annuelle du soleil — 0° ≈ lever du soleil, les valeurs négatives sont sous l'horizon.",
       "no_climate": "Aucun climate où lire la consigne : choisissez-en un.",
       "no_threshold": "Réglez un seuil pour au moins un mode thermostat.",
       "duplicate_keyword": "Un mot-clé est donné pour deux modes : gardez-le dans un seul.",
@@ -571,7 +574,7 @@
       },
       "daily_cover_schedule": {
         "title": "Horaires d'ouverture et de fermeture",
-        "description": "S'applique aux volets marqués 🕒 dans la liste des volets.\n\n**À {close_elevation}°, les volets fermeront à {close_at_elevation} ce soir.**\n\n**Demain, un mode qui s'ouvre au lever du soleil s'ouvrira à {open_at_sunrise}.**",
+        "description": "S'applique aux volets marqués 🕒 dans la liste des volets.\n\n**À {close_elevation}°, les volets fermeront à {close_at_elevation} ce soir.**\n\n**Demain, à {open_elevation}°, un mode qui s'ouvre au lever du soleil s'ouvrira à {open_at_sunrise}.**",
         "sections": {
           "close_section": {
             "name": "Fermeture du soir",
@@ -587,8 +590,9 @@
           },
           "open_section": {
             "name": "Ouverture du matin",
-            "description": "Pour chaque mode : au lever du soleil, pas d'ouverture, ou une heure fixe HH:MM. Les modes réglés pareil s'ouvrent ensemble.",
+            "description": "Pour chaque mode : au lever du soleil, pas d'ouverture, ou une heure fixe HH:MM. Les modes réglés pareil s'ouvrent ensemble. « Au lever du soleil » ouvre quand le soleil monte au-dessus de l'élévation ci-dessous, mais jamais avant l'heure « Pas avant ».",
             "data": {
+              "daily_cover_open_elevation": "Élévation du soleil",
               "sunrise_earliest": "Pas avant",
               "daily_open_time_home": "{name_home}",
               "daily_open_time_work": "{name_work}",
@@ -596,6 +600,7 @@
               "daily_open_time_away": "{name_away}"
             },
             "data_description": {
+              "daily_cover_open_elevation": "Pour les modes réglés « au lever du soleil ». -0,5° (recommandé) ≈ lever du soleil, -4° ≈ vingt à vingt-cinq minutes avant, -6° = début de l'aube civile. Une valeur positive attend que le soleil soit levé : +2° ≈ un quart d'heure après le lever.",
               "sunrise_earliest": "Au lever du soleil, les volets s'ouvrent au plus tôt à cette heure."
             }
           }
@@ -765,6 +770,7 @@
     "error": {
       "invalid_calendar": "L'entité calendrier spécifiée n'existe pas",
       "elevation_unreachable": "À votre position, le soleil n'atteint pas cette élévation tous les jours de l'année. Choisissez une valeur dans l'amplitude annuelle du soleil — 0° = coucher du soleil, les valeurs négatives sont sous l'horizon.",
+      "open_elevation_unreachable": "À votre position, le soleil levant n'atteint pas cette élévation tous les jours de l'année. Choisissez une valeur dans l'amplitude annuelle du soleil — 0° ≈ lever du soleil, les valeurs négatives sont sous l'horizon.",
       "no_climate": "Aucun climate où lire la consigne : choisissez-en un.",
       "no_threshold": "Réglez un seuil pour au moins un mode thermostat.",
       "duplicate_keyword": "Un mot-clé est donné pour deux modes : gardez-le dans un seul.",

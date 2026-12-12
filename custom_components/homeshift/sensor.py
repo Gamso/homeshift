@@ -16,7 +16,9 @@ from .const import (
     CLOSE_TRIGGER_ELEVATION,
     CONF_DAILY_COVER_CLOSE_ELEVATION,
     CONF_DAILY_COVER_ITEMS,
+    CONF_DAILY_COVER_OPEN_ELEVATION,
     DEFAULT_DAILY_COVER_CLOSE_ELEVATION,
+    DEFAULT_DAILY_COVER_OPEN_ELEVATION,
     SENSOR_AUTO_START_STOP,
     SENSOR_COVER_CLOSE_TIME,
     SENSOR_COVER_OPEN_TIME,
@@ -103,7 +105,10 @@ class HomeShiftCoverOpenTimeSensor(CoordinatorEntity[HomeShiftCoordinator], Sens
 
     Only registered when the daily schedule drives at least one cover
     (CONF_DAILY_COVER_ITEMS).
-    Updated each morning when async_compute_daily_schedule() runs.
+    Updated each morning when async_compute_daily_schedule() runs. The
+    attributes report the configured sun elevation and what produced today's
+    time (OPEN_TRIGGER_*): the elevation, the plain-sunrise fallback, the
+    "not before" floor or a fixed time — None on a day the covers stay shut.
     """
 
     _attr_icon = "mdi:roller-shade"
@@ -118,6 +123,15 @@ class HomeShiftCoverOpenTimeSensor(CoordinatorEntity[HomeShiftCoordinator], Sens
     def native_value(self) -> str | None:
         """Return today's computed cover opening time (HH:MM)."""
         return self.coordinator.cover_open_time
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the configured elevation and what produced today's time."""
+        config = {**self._entry.data, **self._entry.options}
+        return {
+            "sun_elevation": config.get(CONF_DAILY_COVER_OPEN_ELEVATION, DEFAULT_DAILY_COVER_OPEN_ELEVATION),
+            "trigger": self.coordinator.cover_open_trigger,
+        }
 
 
 class HomeShiftCoverCloseTimeSensor(CoordinatorEntity[HomeShiftCoordinator], SensorEntity):

@@ -3,6 +3,9 @@
 # deprecated pytest-homeassistant-custom-component) pins homeassistant (here
 # 2026.11.1, built on the minimum declared in hacs.json), pytest and
 # pytest-asyncio, and needs Python >= 3.14.2.
-pytest-homeassistant==2026.11.1
+# The bluetooth extra pins habluetooth & co. to the versions this Home Assistant
+# ships: its test fixtures patch them in every test, but homeassistant itself
+# only pulls them in unbounded, so a new habluetooth major breaks the suite.
+pytest-homeassistant[bluetooth]==2026.11.1
 icalendar==7.3.3
 home-assistant-frontend==20261028.4

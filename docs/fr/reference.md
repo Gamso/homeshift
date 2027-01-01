@@ -50,6 +50,8 @@ Le prochain mode du jour. Quand aucun changement n'est prévu dans les 7 jours, 
 
 Quand commence le prochain mode (horodatage), bascule anticipée comprise.
 
+- **Attributs :** `event_start`, le vrai début de l'événement quand le changement l'anticipe, sinon vide
+
 ## Volets
 
 ### `sensor.homeshift_cover_open_time`

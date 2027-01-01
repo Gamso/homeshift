@@ -54,8 +54,14 @@ export class HomeShiftSchedulePanel extends LitElement {
     let thermostats = this.entities;
     if (!thermostats.length) {
       // The thermostats ha-chauffage schedules, as its Add card dialog offers them.
-      const stub = await cardClass.getStubConfig?.(this.hass);
-      thermostats = stub?.thermostats ?? [];
+      // When it cannot tell, an empty list ends as "cannot be shown" below
+      // instead of a panel loading forever.
+      try {
+        const stub = await cardClass.getStubConfig?.(this.hass);
+        thermostats = stub?.thermostats ?? [];
+      } catch (err) {
+        console.warn("HomeShift: ha-chauffage's card gave no thermostat", err);
+      }
     }
     if (build !== this._build) return;
     const card = document.createElement(PROGRAMME_CARD) as any;

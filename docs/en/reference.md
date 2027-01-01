@@ -50,6 +50,8 @@ The next day mode. When no change is expected in the next 7 days, the current on
 
 When the next mode starts (timestamp), the early switch included.
 
+- **Attributes:** `event_start`, the real start of the event when the change anticipates it, otherwise empty
+
 ## Covers
 
 ### `sensor.homeshift_cover_open_time`

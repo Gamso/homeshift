@@ -850,6 +850,41 @@ class TestEventsReportedInAnotherTimeZone:
         assert coordinator.day_mode == "Travail"
         assert coordinator.next_mode_at == datetime(2026, 3, 11, 13, 40, 0, tzinfo=paris)
 
+class TestTheStartOfAnAnticipatedEvent:
+    """next_event_start tells an anticipated event from a change at its own time."""
+
+    async def _coordinator(self, events: list[dict], now: datetime) -> HomeShiftCoordinator:
+        hass = make_mock_hass()
+        hass.states.get.return_value = make_calendar_state(state="off")
+        hass.services.async_call = _mock_get_events("calendar.teletravail", events)
+        coordinator = HomeShiftCoordinator(hass, make_mock_entry(early_switch_minutes=60))
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = now
+            await coordinator.async_update_data()
+        return coordinator
+
+    async def test_an_event_switched_to_early(self):
+        event = {"summary": "Télétravail", "start": "2026-03-12T14:00:00", "end": "2026-03-12T18:00:00"}
+
+        coordinator = await self._coordinator([event], datetime(2026, 3, 11, 9, 0))
+
+        assert coordinator.next_mode_at == datetime(2026, 3, 12, 13, 0)
+        assert coordinator.next_event_start == datetime(2026, 3, 12, 14, 0)
+
+    async def test_the_weekend(self):
+        coordinator = await self._coordinator([], datetime(2026, 3, 13, 9, 0))  # Friday
+
+        assert coordinator.next_mode_at == datetime(2026, 3, 14, 0, 0)
+        assert coordinator.next_event_start is None
+
+    async def test_an_all_day_event(self):
+        event = {"summary": "Télétravail", "start": "2026-03-12", "end": "2026-03-13"}
+
+        coordinator = await self._coordinator([event], datetime(2026, 3, 11, 9, 0))
+
+        assert coordinator.next_mode_at == datetime(2026, 3, 12, 0, 0)
+        assert coordinator.next_event_start is None
+
 
 class TestEarlySwitch:
     """Verify the early_switch_minutes feature pre-activates timed events."""

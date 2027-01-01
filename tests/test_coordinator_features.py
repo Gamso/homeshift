@@ -133,6 +133,69 @@ class TestPredictionAfterAManualChange:
         assert coordinator.next_mode_predicted == "Travail"
         assert coordinator.next_mode_at == datetime(2026, 3, 12, 0, 0, 0)
 
+class TestPredictionDuringAManualOverride:
+    """Nothing is announced before the manual override ends."""
+
+    WEDNESDAY = datetime(2026, 3, 11, 20, 0, 0)
+
+    def _coordinator(self, events=None, **entry):
+        hass = make_mock_hass()
+        hass.states.get.return_value = make_calendar_state(state="off")
+        hass.services.async_call = AsyncMock(return_value={"calendar.teletravail": {"events": events or []}})
+        coordinator = HomeShiftCoordinator(hass, make_mock_entry(**entry))
+        set_day_mode(coordinator, "Travail")
+        return coordinator
+
+    async def _pick(self, coordinator, mode: str):
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = self.WEDNESDAY
+            await coordinator.async_set_day_mode(mode)
+
+    async def test_the_change_is_announced_at_the_end_of_the_override(self):
+        coordinator = self._coordinator(override_duration=16 * 60)
+
+        await self._pick(coordinator, "Télétravail")
+
+        assert coordinator.next_mode_predicted == "Travail"
+        assert coordinator.next_mode_at == datetime(2026, 3, 12, 12, 0, 0)  # noon, not midnight
+
+    async def test_the_mode_announced_is_the_one_of_that_moment(self):
+        """A remote afternoon is running when the override ends."""
+        event = {"summary": "Télétravail", "start": "2026-03-12T10:00:00", "end": "2026-03-12T18:00:00"}
+        coordinator = self._coordinator([event], override_duration=16 * 60)
+
+        await self._pick(coordinator, "Maison")
+
+        assert coordinator.next_mode_predicted == "Télétravail"
+        assert coordinator.next_mode_at == datetime(2026, 3, 12, 12, 0, 0)
+
+    async def test_an_override_ending_in_the_same_mode_announces_the_next_change(self):
+        coordinator = self._coordinator(override_duration=16 * 60)
+
+        await self._pick(coordinator, "Travail")
+
+        assert coordinator.next_mode_predicted == "Maison"
+        assert coordinator.next_mode_at == datetime(2026, 3, 14, 0, 0, 0)  # Saturday
+
+    async def test_the_same_mode_picked_again_moves_the_change(self):
+        coordinator = self._coordinator(override_duration=60)
+        await self._pick(coordinator, "Télétravail")
+        assert coordinator.next_mode_at == datetime(2026, 3, 11, 21, 0, 0)
+
+        coordinator.set_override_duration_minutes(120)
+        await self._pick(coordinator, "Télétravail")
+
+        assert coordinator.next_mode_at == datetime(2026, 3, 11, 22, 0, 0)
+
+    async def test_an_absence_picked_by_hand_announces_no_change(self):
+        coordinator = self._coordinator()
+
+        await self._pick(coordinator, "Absence")
+
+        assert coordinator.day_mode == "Absence"
+        assert coordinator.next_mode_predicted == "Absence"
+        assert coordinator.next_mode_at is None
+
 
 class TestManualOverrideDuration:
     """Verify that a manual override duration blocks automatic calendar-driven changes."""

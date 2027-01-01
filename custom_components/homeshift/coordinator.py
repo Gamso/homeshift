@@ -208,8 +208,9 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # Control switches of ha-chauffage HomeShift turned off in the Off
         # thermostat mode, turned back on when leaving it (persisted).
         self._chauffage_paused: list[str] = []
-        # Scheduler schedules listed in the open repair (see _update_climate_schedules_issue)
-        self._climate_schedules_issue: list[str] = []
+        # Scheduler schedules listed in the open repair (see _update_climate_schedules_issue);
+        # None until checked once: the repair may come from before a reload.
+        self._climate_schedules_issue: list[str] | None = None
 
         # Cover heat-protection and native daily cover open/close schedule
         self._cover_manager = CoverManager(hass, entry)
@@ -937,6 +938,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             ),
         )
 
+        # The repair about Scheduler schedules follows the configuration, not
+        # only the mode changes: it is raised after a restart, and cleared
+        # once the schedules are off the list.
+        self._check_climate_schedules()
+
         # Climate auto start/stop: written at the first run; otherwise only a
         # switch whose wanted state changed is, so a flip by hand holds until
         # the next transition.
@@ -1565,11 +1571,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         """
         per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
         listed = {switch for switches in per_mode.values() for switch in switches or []}
-        climate_schedules = sorted(
-            switch for switch in listed
-            if (state := self.hass.states.get(switch)) is not None and drives_climate(state)
-        )
-        self._update_climate_schedules_issue(climate_schedules)
+        climate_schedules = self._check_climate_schedules()
 
         if not listed:
             _LOGGER.debug("No switches per day mode configured, skipping refresh")
@@ -1613,6 +1615,29 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             translation_placeholders={"schedules": ", ".join(climate_schedules)},
             learn_more_url="https://github.com/Gamso/homeshift/blob/main/docs/en/schedulers.md#coming-from-scheduler",
         )
+
+    def _check_climate_schedules(self) -> list[str]:
+        """Return the listed Scheduler schedules acting on a climate, and bring the repair in line.
+
+        An unavailable schedule no longer shows its actions: it keeps the
+        place it had in the repair, and nothing is decided while the first
+        check cannot read them all. Deleting the repair to raise it again
+        would forget that the user ignored it.
+        """
+        per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
+        climate_schedules: list[str] = []
+        unreadable = False
+        for switch in sorted({switch for switches in per_mode.values() for switch in switches or []}):
+            state = self.hass.states.get(switch)
+            if state is None or state.state == STATE_UNAVAILABLE:
+                unreadable = True
+                if switch in (self._climate_schedules_issue or []):
+                    climate_schedules.append(switch)
+            elif drives_climate(state):
+                climate_schedules.append(switch)
+        if climate_schedules or not unreadable or self._climate_schedules_issue is not None:
+            self._update_climate_schedules_issue(climate_schedules)
+        return climate_schedules
 
     async def async_open_covers(self) -> None:
         """Open the daily-schedule covers now (button / homeshift.open_covers)."""

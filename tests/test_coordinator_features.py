@@ -969,6 +969,46 @@ class TestEarlySwitch:
         assert coordinator.next_mode_at is not None
         assert coordinator.next_mode_at.hour == 0 and coordinator.next_mode_at.minute == 0
 
+class TestEarlySwitchDuringAnUnmappedEvent:
+    """A birthday shown all day does not hold back the early switch."""
+
+    REMOTE = {"summary": "Télétravail", "start": "2026-03-11T14:00:00", "end": "2026-03-11T18:00:00"}
+    BIRTHDAY = {"summary": "Anniversaire", "start": "2026-03-11", "end": "2026-03-12"}
+
+    async def _mode_at_13(self, message: str, events: list[dict]) -> HomeShiftCoordinator:
+        hass = make_mock_hass()
+        running = make_calendar_state(
+            state="on", message=message, start_time="2026-03-11 00:00:00", end_time="2026-03-12 00:00:00"
+        )
+        off = make_calendar_state(state="off")
+        hass.states.get.side_effect = lambda entity_id: running if entity_id == "calendar.teletravail" else off
+        hass.services.async_call = _mock_get_events("calendar.teletravail", events)
+        coordinator = HomeShiftCoordinator(hass, make_mock_entry(early_switch_minutes=120))
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 3, 11, 13, 0, 0)  # Wednesday
+            await coordinator.async_update_data()
+        return coordinator
+
+    async def test_the_mapped_event_is_switched_to_early(self):
+        coordinator = await self._mode_at_13("Anniversaire", [self.BIRTHDAY, self.REMOTE])
+
+        assert coordinator.day_mode == "Télétravail"
+        # The sensors keep showing the event that is running.
+        assert coordinator._current_event == "Anniversaire"
+
+    async def test_an_unmapped_event_coming_up_changes_nothing(self):
+        dentist = {"summary": "Dentiste", "start": "2026-03-11T14:00:00", "end": "2026-03-11T15:00:00"}
+
+        assert (await self._mode_at_13("Anniversaire", [self.BIRTHDAY, dentist])).day_mode == "Travail"
+
+    async def test_a_mapped_event_running_is_not_cut_short(self):
+        holidays = {"summary": "Vacances", "start": "2026-03-11", "end": "2026-03-12"}
+
+        before = await self._mode_at_13("Vacances", [holidays])
+        with_remote = await self._mode_at_13("Vacances", [holidays, self.REMOTE])
+
+        assert before.day_mode == with_remote.day_mode == "Maison"
+
 
 # ---------------------------------------------------------------------------
 # Cover heat control

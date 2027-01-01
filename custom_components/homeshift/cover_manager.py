@@ -637,18 +637,21 @@ class CoverManager:
         cover close before that gain happens (or skip the open->close flicker
         entirely if it's already known to be a hot day).
         Runs at most once per calendar day; a failed forecast lookup or a
-        failed close is retried on the next call instead of being marked done.
+        failed close is retried on the next call instead of being marked done,
+        within the window only: a forecast that arrives after the evening
+        close no longer protects anything. Nor does it close again a cover
+        heat protection already closed today, which may have been reopened by
+        hand since.
         """
         weather_entity = self._config.get(CONF_COVER_WEATHER_ENTITY, "")
         if not weather_entity:
             return
 
         today = now.date()
-        if self._proactive_checked_date == today:
+        if self._proactive_checked_date == today or self._heat_closed:
             return
 
-        open_time = _parse_time_str(self.heat_window_start) if self.heat_window_start else None
-        if open_time is None or now.time() < open_time:
+        if not self._is_within_daily_window(now):
             return
 
         forecast_high = await self._async_get_forecast_high(weather_entity, today)

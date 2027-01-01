@@ -1410,6 +1410,70 @@ class TestCoverProactiveClose:
         state.state = str(temperature)
         return state
 
+class TestALateForecast:
+    """The forecast answers late (weather provider down in the morning)."""
+
+    def _manager(self, temperature: str = "20.0"):
+        from custom_components.homeshift.const import (
+            CONF_COVER_ENTITIES,
+            CONF_COVER_TEMP_SENSOR,
+            CONF_COVER_TEMP_THRESHOLD,
+            CONF_COVER_WEATHER_ENTITY,
+        )
+
+        hass = make_mock_hass()
+        states = {"sensor.temp": MagicMock(state=temperature), "cover.sud": MagicMock(state="open")}
+        hass.states.get.side_effect = states.get
+        forecast: list[dict] = []
+        sent: list[str] = []
+
+        async def _call(domain, service, data=None, **_kwargs):
+            if domain == "weather":
+                return {data["entity_id"]: {"forecast": list(forecast)}}
+            sent.append(service)
+            return None
+
+        hass.services.async_call = AsyncMock(side_effect=_call)
+        entry = make_mock_entry()
+        entry.options = {
+            CONF_COVER_ENTITIES: ["cover.sud"],
+            CONF_COVER_TEMP_SENSOR: "sensor.temp",
+            CONF_COVER_TEMP_THRESHOLD: 30.0,
+            CONF_COVER_WEATHER_ENTITY: "weather.home",
+        }
+        manager = HomeShiftCoordinator(hass, entry)._cover_manager
+        manager._async_save_state = AsyncMock()
+        manager.cover_open_time, manager.daily_close_time = "08:00", "21:00"
+        return manager, forecast, sent
+
+    async def test_it_still_closes_the_cover_within_the_window(self):
+        manager, forecast, sent = self._manager()
+        await manager.async_check_heat_protection(datetime(2026, 7, 1, 8, 0))
+        assert sent == []
+
+        forecast.append({"temperature": 35.0})
+        await manager.async_check_heat_protection(datetime(2026, 7, 1, 11, 0))
+
+        assert sent == ["close_cover"]
+
+    async def test_it_closes_nothing_after_the_evening_close(self):
+        manager, forecast, sent = self._manager()
+        forecast.append({"temperature": 35.0})
+
+        await manager.async_check_heat_protection(datetime(2026, 7, 1, 21, 30))
+
+        assert sent == []
+
+    async def test_it_leaves_alone_a_cover_reopened_after_a_reactive_close(self):
+        manager, forecast, sent = self._manager(temperature="34.0")
+        await manager.async_check_heat_protection(datetime(2026, 7, 1, 11, 0))
+        assert sent == ["close_cover"]
+
+        forecast.append({"temperature": 35.0})  # the cover reads open: reopened by hand
+        await manager.async_check_heat_protection(datetime(2026, 7, 1, 12, 0))
+
+        assert sent == ["close_cover"]
+
 
 # ---------------------------------------------------------------------------
 # Cover manager state persistence (async_restore_state / _async_save_state)

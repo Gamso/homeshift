@@ -1,10 +1,13 @@
 """Tests for HomeShift's config_flow: schema builders, map (de)serialization, and step wiring."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime, time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 import voluptuous as vol
 from homeassistant.data_entry_flow import section
 
@@ -1664,6 +1667,46 @@ class TestDailyCoverScheduleStepRejectsAnUnreachableElevation:
         result = await flow.async_step_daily_cover_schedule(self._input())
 
         assert result["errors"] == {"base": "elevation_unreachable"}
+
+class TestDailyCoverScheduleStepRejectsAnUnreadableOpenTime:
+    """An opening time the schedule cannot read would leave the covers shut without a word."""
+
+    async def _submit(self, value: str):
+        flow = cf.HomeShiftConfigFlow()
+        flow.hass = _make_hass()
+        flow._data[CONF_DAY_MODE_MAP] = "home:Home, work:Work"
+        result = await flow.async_step_daily_cover_schedule(
+            {"open_section": {"daily_open_time_home": "sunrise", "daily_open_time_work": value}}
+        )
+        return flow, result
+
+    @pytest.mark.parametrize("value", ["8h30", "25:00", "08:30 AM", "8", "sunset", ""])
+    async def test_it_is_refused_and_shown_again(self, value):
+        flow, result = await self._submit(value)
+
+        assert result["step_id"] == "daily_cover_schedule"
+        assert result["errors"] == {"base": "invalid_open_time"}
+        assert CONF_DAILY_COVER_OPEN_TIME_MAP not in flow._data
+
+    async def test_what_was_typed_is_still_there(self):
+        _flow, result = await self._submit("8h30")
+
+        assert _markers(result["data_schema"])["daily_open_time_work"].default() == "8h30"
+
+    @pytest.mark.parametrize("value", ["sunrise", "skip", "Skip", "08:30", "8:30", " 08:30 ", "08:30:15"])
+    async def test_what_the_schedule_reads_is_accepted(self, value):
+        flow, result = await self._submit(value)
+
+        assert result["step_id"] == "covers_menu"
+        assert CONF_DAILY_COVER_OPEN_TIME_MAP in flow._data
+
+    @pytest.mark.parametrize("language", ["en", "fr"])
+    def test_the_message_is_translated_in_both_flows(self, language):
+        path = Path(cf.__file__).parent / "translations" / f"{language}.json"
+        translations = json.loads(path.read_text(encoding="utf-8"))
+
+        assert translations["config"]["error"]["invalid_open_time"]
+        assert translations["options"]["error"]["invalid_open_time"]
 
 
 # ---------------------------------------------------------------------------

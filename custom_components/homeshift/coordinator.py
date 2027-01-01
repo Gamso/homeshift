@@ -1,6 +1,7 @@
 """Coordinator for HomeShift integration."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, date, timedelta
@@ -169,6 +170,12 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         self._thermostat_mode_map = self.parse_thermostat_mode_map(thermostat_map_str)
         self._thermostat_modes = list(self._thermostat_mode_map.values())
         self._thermostat_mode: str = self._thermostat_modes[0] if self._thermostat_modes else "Off"
+
+        # Applies one mode at a time. Each run sends several service calls and
+        # waits for them: two overlapping runs (a mode picked by hand, then
+        # corrected at once, or the poll changing it meanwhile) interleaved
+        # theirs, and left the switches of both modes on.
+        self._apply_lock = asyncio.Lock()
 
         # Mode mapping configuration — values are day mode keys, resolved to display names
         _mode_default_key = _config.get(CONF_MODE_DEFAULT, _loc.get(CONF_MODE_DEFAULT, DEFAULT_MODE_DEFAULT))
@@ -1548,9 +1555,14 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         await self.async_refresh()
 
     async def async_refresh_schedulers(self) -> None:
-        """Apply the day mode and the thermostat mode: ha-chauffage, then the switches."""
-        await self._async_apply_chauffage()
-        await self._async_refresh_mode_switches()
+        """Apply the day mode and the thermostat mode: ha-chauffage, then the switches.
+
+        The modes are read once the lock is held, so the last run to go
+        through always applies the modes in force.
+        """
+        async with self._apply_lock:
+            await self._async_apply_chauffage()
+            await self._async_refresh_mode_switches()
 
     async def _async_refresh_mode_switches(self) -> None:
         """Turn on the switches of the active day mode, and off those of the others.

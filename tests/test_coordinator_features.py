@@ -496,6 +496,48 @@ class TestSchedulerRefresh:
         ir_mock.async_create_issue.assert_called_once()
         assert ir_mock.async_create_issue.call_args.kwargs["translation_placeholders"] == {"schedules": "switch.heating"}
 
+class TestOverlappingModeChanges:
+    """Two mode changes in a row must leave the switches of the last one only."""
+
+    async def test_a_mode_corrected_at_once_leaves_no_switch_of_the_first(self):
+        states = {switch: "off" for switch in ("switch.h", "switch.w", "switch.r")}
+        gate = asyncio.Event()
+        first_call = asyncio.Event()
+
+        async def _call(domain, service, data=None, **_kwargs):
+            if domain != "switch":
+                return None
+            if not first_call.is_set():
+                first_call.set()
+                await gate.wait()  # the first switch answers slowly
+            await asyncio.sleep(0)
+            for entity_id in data["entity_id"]:
+                states[entity_id] = "on" if service == "turn_on" else "off"
+            return None
+
+        hass = make_mock_hass()
+        hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state=states.get(entity_id, "off"), attributes={}
+        )
+        hass.services.async_call = AsyncMock(side_effect=_call)
+        coordinator = HomeShiftCoordinator(
+            hass,
+            make_mock_entry(
+                schedulers_per_mode={"home": ["switch.h"], "work": ["switch.w"], "remote": ["switch.r"]}
+            ),
+        )
+
+        first = asyncio.create_task(coordinator.async_set_day_mode("home"))
+        await first_call.wait()
+        second = asyncio.create_task(coordinator.async_set_day_mode("remote"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        gate.set()
+        await asyncio.gather(first, second)
+
+        assert coordinator.day_mode_key == "remote"
+        assert states == {"switch.h": "off", "switch.w": "off", "switch.r": "on"}
+
 
 # ---------------------------------------------------------------------------
 # ha-chauffage

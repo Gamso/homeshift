@@ -149,6 +149,10 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             self._early_switch_minutes: int = int(early_raw or 0)
         except (ValueError, TypeError):
             self._early_switch_minutes = DEFAULT_EARLY_SWITCH_MINUTES
+        # Whether both durations above came back from storage. An entry saved
+        # by a version that did not store them leaves that to the number
+        # entities, which are only added after the first refresh.
+        self.durations_restored: bool = False
         # Manual override: blocks auto-update until this datetime
         self._override_until: datetime | None = None
         # True when the absence mode currently active was picked by hand.
@@ -268,6 +272,15 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             # persist if it had been selected by hand, so assume it was.
             self._absence_is_manual = self._day_mode == self._mode_absence
 
+        # Needed by the first refresh: without the early switch, a restart
+        # while an event is pre-activated dropped its mode, then took it back.
+        try:
+            self._override_duration_minutes = max(0, int(stored["override_duration_minutes"]))
+            self._early_switch_minutes = max(0, int(stored["early_switch_minutes"]))
+            self.durations_restored = True
+        except (KeyError, TypeError, ValueError):
+            _LOGGER.debug("No stored durations, left to the number entities")
+
         # A manual override survives a restart: without it, the first sync
         # after the reboot would overwrite the mode picked by hand.
         override_until = dt_util.parse_datetime(str(stored.get("override_until") or ""))
@@ -290,7 +303,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             self._thermostat_mode = resolved
 
     async def _async_save_state(self) -> None:
-        """Persist the current mode keys, the absence flag and the manual override."""
+        """Persist the current mode keys, the absence flag, the manual override and both durations."""
         try:
             await self._store.async_save(
                 {
@@ -298,6 +311,8 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     "thermostat_mode_key": self.thermostat_mode_key,
                     "absence_is_manual": self._absence_is_manual,
                     "override_until": self._override_until.isoformat() if self._override_until else None,
+                    "override_duration_minutes": self._override_duration_minutes,
+                    "early_switch_minutes": self._early_switch_minutes,
                     "chauffage_paused": self._chauffage_paused,
                 }
             )
@@ -639,6 +654,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             "Early switch duration updated: %d min",
             self._early_switch_minutes,
         )
+
+    async def async_save_durations(self) -> None:
+        """Store the durations just set from their number entity."""
+        self.durations_restored = True
+        await self._async_save_state()
 
     def _resolve_day_mode_display(self, mode: str) -> str | None:
         """Resolve a day mode value to its display string.

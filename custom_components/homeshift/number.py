@@ -53,8 +53,10 @@ class HomeShiftOverrideDurationNumber(NumberEntity, RestoreEntity):
         self._attr_native_value = float(coordinator.override_duration_minutes)
 
     async def async_added_to_hass(self) -> None:
-        """Restore state from the previous run if available."""
+        """Restore the previous run's value, when the coordinator did not store it itself."""
         await super().async_added_to_hass()
+        if self._coordinator.durations_restored:
+            return
         last_state = await self.async_get_last_state()
         if last_state is not None:
             try:
@@ -81,6 +83,7 @@ class HomeShiftOverrideDurationNumber(NumberEntity, RestoreEntity):
         """Update the override duration."""
         minutes = int(value)
         self._coordinator.set_override_duration_minutes(minutes)
+        await self._coordinator.async_save_durations()
         self._attr_native_value = float(minutes)
         self.async_write_ha_state()
 
@@ -108,8 +111,10 @@ class HomeShiftEarlySwitchNumber(NumberEntity, RestoreEntity):
         self._attr_native_value = float(coordinator.early_switch_minutes)
 
     async def async_added_to_hass(self) -> None:
-        """Restore state from the previous run if available."""
+        """Restore the previous run's value, when the coordinator did not store it itself."""
         await super().async_added_to_hass()
+        if self._coordinator.durations_restored:
+            return
         last_state = await self.async_get_last_state()
         if last_state is not None:
             try:
@@ -136,6 +141,7 @@ class HomeShiftEarlySwitchNumber(NumberEntity, RestoreEntity):
         """Update the early switch duration and immediately refresh next_mode_at."""
         minutes = int(value)
         self._coordinator.set_early_switch_minutes(minutes)
+        await self._coordinator.async_save_durations()
         self._attr_native_value = float(minutes)
         self.async_write_ha_state()
         await self._coordinator.async_request_refresh()

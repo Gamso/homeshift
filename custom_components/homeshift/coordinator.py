@@ -1030,6 +1030,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # Determine current event from calendar
         self._current_event = None
         today_type = EVENT_NONE
+        mapped_event_running = False
 
         # Right at an event's end (midnight for an all-day event) the
         # calendar entity can still report it for a few seconds: its state
@@ -1062,14 +1063,17 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     # (a birthday, all day) overlapping a mapped one (remote
                     # work, 9:00-18:00), the mapped one must still win.
                     matched_keyword = await self._async_running_mapped_keyword(calendar_entity, now)
+                mapped_event_running = matched_keyword is not None
                 today_type = matched_keyword if matched_keyword is not None else event_message
                 # Persist the day-level type once a known event is seen for today
                 if today_type != EVENT_NONE:
                     self._today_type = today_type
 
-        # Early switch: if calendar is currently off and early_switch_minutes > 0, check
-        # if a timed (non-all-day) event starts within the early window.
-        if (calendar_state.state != "on" or event_over) and self._early_switch_minutes > 0:
+        # Early switch: unless an event mapped to a mode is running, check if a
+        # timed (non-all-day) one starts within the early window. An unmapped
+        # event (a birthday, all day) sets no mode, so it holds nothing back —
+        # the prediction announces the early switch during it as well.
+        if not mapped_event_running and self._early_switch_minutes > 0:
             early_end = now + timedelta(minutes=self._early_switch_minutes)
             early_events = await self._async_get_upcoming_events(calendar_entity, now, early_end)
             now_naive = self._to_naive(now)
@@ -1084,12 +1088,10 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                 # Only pre-activate events that actually start within (now, early_end]
                 if not now_naive < start_naive <= early_end_naive:
                     continue
-                summary = event.get("summary", "")
-                for kw in self._event_mode_map:
-                    if kw in summary.lower():
-                        today_type = kw
-                        break
-                if today_type != EVENT_NONE:
+                summary = str(event.get("summary", ""))
+                early_keyword = next((kw for kw in self._event_mode_map if kw in summary.lower()), None)
+                if early_keyword is not None:
+                    today_type = early_keyword
                     _LOGGER.info(
                         "Early switch: pre-activating event '%s' (starts within %d min)",
                         summary,

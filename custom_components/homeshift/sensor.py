@@ -99,6 +99,12 @@ class HomeShiftNextModeAtSensor(CoordinatorEntity[HomeShiftCoordinator], SensorE
         """Return when the next mode change is expected."""
         return self.coordinator.next_mode_at
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the real start of the event when the change anticipates it, else None."""
+        event_start = self.coordinator.next_event_start
+        return {"event_start": event_start.isoformat() if event_start else None}
+
 
 class HomeShiftCoverOpenTimeSensor(CoordinatorEntity[HomeShiftCoordinator], SensorEntity):
     """String sensor: the scheduled cover opening time for today.

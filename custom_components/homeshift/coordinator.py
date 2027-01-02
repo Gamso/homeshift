@@ -165,6 +165,9 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # Predicted next automatic mode change
         self._next_mode: str | None = None
         self._next_mode_at: datetime | None = None
+        # Start of the event the next change anticipates (early switch), or
+        # None when the change happens at its own time
+        self._next_event_start: datetime | None = None
         # Last prediction logged at INFO — the prediction is recomputed every
         # poll, so only an actual change is worth a line in the log.
         self._last_logged_prediction: tuple[str | None, datetime | None] | None = None
@@ -475,6 +478,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         context: str,
     ) -> None:
         """Recompute next_mode/next_mode_at, then reschedule the timer and log it."""
+        self._next_event_start = None
         self._next_mode, self._next_mode_at = await self._compute_next_mode_change(
             calendar_state, now
         )
@@ -584,6 +588,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
     def next_mode_at(self) -> datetime | None:
         """Timestamp when the next automatic day mode change is expected."""
         return self._next_mode_at
+
+    @property
+    def next_event_start(self) -> datetime | None:
+        """Return when the event anticipated by the next change starts, or None."""
+        return self._next_event_start
 
     @property
     def cover_manager(self) -> CoverManager:
@@ -1357,8 +1366,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         active_event: tuple[datetime, datetime, str | None] | None,
         prepared_holidays: list[tuple],
         active_holiday: tuple[datetime, datetime, str | None] | None,
-    ) -> str | None:
-        """Determine what day mode would be active at `at`.
+    ) -> tuple[str | None, datetime | None]:
+        """Determine what day mode would be active at `at`, and the event start it anticipates.
+
+        The second value is the (naive) start of the event when the early
+        switch decides the mode, None otherwise.
 
         Takes the pre-parsed views built by _prepare_events() /
         _prepare_active_event(), and checks (in priority order):
@@ -1374,14 +1386,14 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             if start is None or end is None:
                 continue
             if start <= at_naive < end and mode is not None:
-                return mode
+                return mode, None
 
         # 2. Currently running event (may not appear in the get_events response,
         #    which can return only future starts)
         if active_event is not None:
             start, end, mode = active_event
             if start <= at_naive < end and mode is not None:
-                return mode
+                return mode, None
 
         # 3. Early switch — timed event starts within early_switch_minutes after `at`
         if self._early_switch_minutes > 0:
@@ -1390,11 +1402,11 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                 if all_day or start is None or mode is None:
                     continue
                 if start - early_delta <= at_naive < start:
-                    return mode
+                    return mode, start
 
         # 4. No active mapped event → weekend / holiday / default
         is_holiday = self._is_calendar_active_at_time(at_naive, prepared_holidays, active_holiday)
-        return self._determine_mode(EVENT_NONE, at_time=at, is_holiday=is_holiday)
+        return self._determine_mode(EVENT_NONE, at_time=at, is_holiday=is_holiday), None
 
     def _is_calendar_active_at_time(
         self,
@@ -1549,7 +1561,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # Walk candidates and return the first that produces a different mode
         current_mode = self._day_mode
         for candidate in sorted_candidates:
-            mode_at = self._mode_at_time(
+            mode_at, event_start = self._mode_at_time(
                 candidate,
                 prepared_events,
                 active_event,
@@ -1568,6 +1580,8 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     candidate,
                     mode_at,
                 )
+                if event_start is not None:
+                    self._next_event_start = event_start.replace(tzinfo=now.tzinfo)
                 return mode_at, candidate
 
         # No mode change expected in the window — report the current mode

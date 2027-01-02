@@ -78,7 +78,7 @@ early_switch = 120 min
 ```
 
 - It only applies to **timed** events: all-day events (public holidays) are never started early.
-- `sensor.homeshift_next_mode_at` shows the anticipated time, not the event start.
+- `sensor.homeshift_next_mode_at` shows the anticipated time; its `event_start` attribute gives the event start.
 - `0` turns the early switch off.
 
 ## Changing the mode by hand

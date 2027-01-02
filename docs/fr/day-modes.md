@@ -78,7 +78,7 @@ bascule anticipée = 120 min
 ```
 
 - Elle ne vaut que pour les événements **horaires** : un événement sur la journée entière (jour férié) n'est jamais anticipé.
-- `sensor.homeshift_next_mode_at` montre l'heure anticipée, pas le début de l'événement.
+- `sensor.homeshift_next_mode_at` montre l'heure anticipée ; son attribut `event_start` donne le début de l'événement.
 - `0` désactive la bascule anticipée.
 
 ## Changer le mode à la main

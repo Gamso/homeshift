@@ -115,6 +115,19 @@ describe("schedules panel", () => {
     expect(programme.hass).toBe(hass);
   });
 
+  it("says so when ha-chauffage's card cannot tell its thermostats", async () => {
+    if (!customElements.get("chauffage-programme-card")) {
+      customElements.define("chauffage-programme-card", FakeProgramme);
+    }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    FakeProgramme.stub.mockRejectedValueOnce(new Error("not ready"));
+    const root = await open(await render(chauffageHass()));
+    expect(root.textContent).toContain("ha-chauffage's card cannot be shown");
+    expect(root.textContent).not.toContain("Loading");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
   it("shows only the thermostats of schedule_entities", async () => {
     if (!customElements.get("chauffage-programme-card")) {
       customElements.define("chauffage-programme-card", FakeProgramme);

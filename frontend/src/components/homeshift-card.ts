@@ -1122,13 +1122,16 @@ class HomeShiftCard extends LitElement {
           time: this._clockIn(override),
         })
       : localize(this.hass, "card.override_none");
+    // Only an event switched to early has another start: a weekend, a day off
+    // or an all-day event begins at its own time, whatever the setting.
+    const eventStart: string | undefined = nextModeAt?.attributes?.event_start;
     const earlyEffect = !hasNextAt
       ? localize(this.hass, "card.early_no_event")
-      : earlySwitch
+      : eventStart
         ? localize(this.hass, "card.early_effect", {
             mode: nextModeName,
             time: this._clockAt(nextModeAt!.state),
-            scheduled: this._clockAt(nextModeAt!.state, earlySwitch),
+            scheduled: this._clockAt(eventStart),
           })
         : localize(this.hass, "card.early_none", {
             mode: nextModeName,

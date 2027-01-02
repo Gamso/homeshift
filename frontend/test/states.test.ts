@@ -174,3 +174,30 @@ describe("duration stepper", () => {
     expect(down.disabled).toBe(false);
   });
 });
+
+describe("effect of the early switch", () => {
+  async function effect(attributes: Record<string, unknown>) {
+    const states = homeshiftStates();
+    states["number.homeshift_early_switch"].state = "60";
+    states["sensor.homeshift_next_mode_at"] = {
+      entity_id: "sensor.homeshift_next_mode_at",
+      state: new Date(2026, 2, 12, 13, 0).toISOString(),
+      attributes,
+    };
+    const card = await renderCard(makeHass(states));
+    $$(card, "button.setting-head")[1].click();
+    await card.updateComplete;
+    return card.shadowRoot!.textContent!.replace(/\s+/g, " ");
+  }
+
+  it("gives the real start of an event switched to early", async () => {
+    const text = await effect({ event_start: new Date(2026, 2, 12, 14, 0).toISOString() });
+    expect(text).toMatch(/Maison will start at [^.]*13:00 instead of [^.]*14:00\./);
+  });
+
+  it("announces no anticipation for a change at its own time", async () => {
+    const text = await effect({ event_start: null });
+    expect(text).toMatch(/Maison will start at its scheduled time, [^.]*13:00\./);
+    expect(text).not.toContain("instead of");
+  });
+});

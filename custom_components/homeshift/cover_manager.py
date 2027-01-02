@@ -81,6 +81,12 @@ STORAGE_VERSION = 1
 STORAGE_KEY = f"{__name__}.state"
 
 
+def is_valid_open_time(value: str) -> bool:
+    """Return whether the daily schedule understands an opening time: 'sunrise', 'skip' or a time."""
+    value = value.strip().lower()
+    return value in ("sunrise", "skip") or _parse_time_str(value) is not None
+
+
 def _parse_time_str(time_str: str) -> dt_time | None:
     """Parse 'HH:MM' or 'HH:MM:SS' string into a time object.
 

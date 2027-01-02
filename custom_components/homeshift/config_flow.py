@@ -72,7 +72,7 @@ from .const import (
 )
 from .auto_start_stop import default_climate, heat_pump_name
 from .chauffage import async_get_schedules, drives_climate
-from .cover_manager import sun_time_at_elevation
+from .cover_manager import is_valid_open_time, sun_time_at_elevation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -776,6 +776,20 @@ def _validate_open_elevation(hass, user_input: dict[str, Any]) -> dict[str, str]
     if not _elevation_reachable(hass, _open_elevation(user_input), rising=True):
         return {"base": "open_elevation_unreachable"}
     return {}
+
+
+def _validate_open_times(user_input: dict[str, Any]) -> dict[str, str]:
+    """Reject an opening time the schedule cannot read ('8h30'): that mode would never open its covers.
+
+    Form-wide error, like the elevations': the fields sit in a section.
+    """
+    if all(
+        is_valid_open_time(str(value))
+        for name, value in user_input.items()
+        if name.startswith("daily_open_time_")
+    ):
+        return {}
+    return {"base": "invalid_open_time"}
 
 
 DAILY_COVER_SECTIONS = ("close_section", "open_section")
@@ -1487,7 +1501,11 @@ class _HomeShiftMenuSteps:
 
         if user_input is not None:
             flat = _flatten_sections(user_input, DAILY_COVER_SECTIONS)
-            errors = _validate_close_elevation(self.hass, flat) or _validate_open_elevation(self.hass, flat)
+            errors = (
+                _validate_close_elevation(self.hass, flat)
+                or _validate_open_elevation(self.hass, flat)
+                or _validate_open_times(flat)
+            )
             if not errors:
                 flat[CONF_DAILY_COVER_OPEN_TIME_MAP] = _rebuild_daily_open_time_map(flat, data)
                 self._store("daily_cover_schedule", flat)

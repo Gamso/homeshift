@@ -1119,7 +1119,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     self._override_until.strftime("%H:%M:%S"),
                 )
                 self._override_until = None
-            new_mode = self._determine_mode(today_type)
+            new_mode = self._determine_mode(today_type, is_holiday=await self._async_holiday_past_its_end(now))
             if new_mode and new_mode != self._day_mode and new_mode in self._day_modes:
                 _LOGGER.info(
                     "Auto mode change: day_mode '%s' -> '%s' (event=%s)",
@@ -1139,6 +1139,34 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     self._day_mode,
                     self._current_event,
                 )
+
+    async def _async_holiday_past_its_end(self, now: datetime) -> bool | None:
+        """Return whether today is a holiday when the holiday entity lags, None when it can be trusted.
+
+        Right after midnight the entity can still report yesterday's holiday:
+        its state updates on its own schedule. Trusting it kept the holiday
+        mode until the next poll. Today may be a holiday of its own (December
+        25 and 26), so the calendar itself is asked.
+        """
+        holiday_calendar = self._config.get(CONF_HOLIDAY_CALENDAR, "")
+        holiday_state = self.hass.states.get(holiday_calendar) if holiday_calendar else None
+        if holiday_state is None or holiday_state.state != "on":
+            return None
+        holiday_end = _parse_event_dt(holiday_state.attributes.get("end_time", ""), now.tzinfo)
+        if holiday_end is None or holiday_end > now:
+            return None
+        events = await self._async_get_upcoming_events(holiday_calendar, now, now + timedelta(minutes=1))
+        still_holiday = self._is_calendar_active_at_time(
+            self._to_naive(now), self._prepare_events(events, now.tzinfo), None
+        )
+        _LOGGER.debug(
+            "Holiday calendar '%s' still reports '%s', which ended at %s — holiday now: %s",
+            holiday_calendar,
+            holiday_state.attributes.get("message", ""),
+            holiday_end,
+            still_holiday,
+        )
+        return still_holiday
 
     async def _async_running_mapped_keyword(self, calendar_entity: str, now: datetime) -> str | None:
         """Return the keyword of an event running at `now` that maps to a day mode, or None.

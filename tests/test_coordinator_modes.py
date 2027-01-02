@@ -944,3 +944,35 @@ class TestOverlappingEvents:
             await coordinator.async_update_data()
 
         assert coordinator.day_mode == DEFAULT_MODE_DEFAULT
+
+
+class TestTheDayAfterAHoliday:
+    """Right after midnight, the holiday entity can still report the holiday that just ended."""
+
+    async def _mode_just_after_midnight(self, events: list[dict]) -> str:
+        hass = make_mock_hass()
+        holiday = make_calendar_state(
+            state="on", message="Noël", start_time="2025-12-25 00:00:00", end_time="2025-12-26 00:00:00"
+        )
+        off = make_calendar_state(state="off")
+        hass.states.get.side_effect = lambda entity_id: holiday if entity_id == "calendar.jours_feries" else off
+
+        async def _call(_domain, _service, data=None, **_kwargs):
+            found = events if data["entity_id"] == "calendar.jours_feries" else []
+            return {data["entity_id"]: {"events": found}}
+
+        hass.services.async_call = AsyncMock(side_effect=_call)
+        coordinator = HomeShiftCoordinator(hass, make_mock_entry(holiday_calendar="calendar.jours_feries"))
+        set_day_mode(coordinator, "Maison")
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = datetime(2025, 12, 26, 0, 0, 1)  # Friday
+            await coordinator.async_update_data()
+        return coordinator.day_mode
+
+    async def test_the_holiday_that_ended_no_longer_counts(self):
+        assert await self._mode_just_after_midnight([]) == "Travail"
+
+    async def test_two_holidays_in_a_row_keep_the_mode(self):
+        boxing_day = {"summary": "Saint-Étienne", "start": "2025-12-26", "end": "2025-12-27"}
+
+        assert await self._mode_just_after_midnight([boxing_day]) == "Maison"

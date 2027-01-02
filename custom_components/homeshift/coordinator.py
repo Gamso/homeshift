@@ -10,7 +10,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -176,6 +176,10 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         # corrected at once, or the poll changing it meanwhile) interleaved
         # theirs, and left the switches of both modes on.
         self._apply_lock = asyncio.Lock()
+        # Switches per day mode that could not be set (unavailable, or a failed
+        # call): set as soon as they answer, see _async_retry_mode_switches
+        # (persisted).
+        self._pending_switches: set[str] = set()
 
         # Mode mapping configuration — values are day mode keys, resolved to display names
         _mode_default_key = _config.get(CONF_MODE_DEFAULT, _loc.get(CONF_MODE_DEFAULT, DEFAULT_MODE_DEFAULT))
@@ -287,6 +291,10 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         if isinstance(paused, list):
             self._chauffage_paused = [switch for switch in paused if isinstance(switch, str)]
 
+        pending = stored.get("pending_switches")
+        if isinstance(pending, list):
+            self._pending_switches = {switch for switch in pending if isinstance(switch, str)}
+
         thermostat_mode_key = stored.get("thermostat_mode_key")
         if thermostat_mode_key and thermostat_mode_key in self._thermostat_mode_map:
             resolved = self._thermostat_mode_map[thermostat_mode_key]
@@ -307,6 +315,7 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     "absence_is_manual": self._absence_is_manual,
                     "override_until": self._override_until.isoformat() if self._override_until else None,
                     "chauffage_paused": self._chauffage_paused,
+                    "pending_switches": sorted(self._pending_switches),
                 }
             )
         except Exception as err:  # noqa: BLE001
@@ -920,6 +929,8 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         mode_key_before = self.day_mode_key
         if not unreadable:
             await self._async_apply_calendar(calendar_entity, calendar_state, now)
+        if self._pending_switches and self.day_mode_key == mode_key_before:
+            await self._async_retry_mode_switches()
 
         # Compute today's native daily cover open/close times using TODAY's
         # day mode — resolved just above, since a midnight mode change (e.g.
@@ -1618,7 +1629,18 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
             await self._async_apply_chauffage()
             await self._async_refresh_mode_switches()
 
-    async def _async_refresh_mode_switches(self) -> None:
+    async def _async_retry_mode_switches(self) -> None:
+        """Set the switches the last mode change could not reach, now that some may answer."""
+        async with self._apply_lock:
+            if any(self._is_reachable(switch) for switch in self._pending_switches):
+                await self._async_refresh_mode_switches(only=set(self._pending_switches))
+
+    def _is_reachable(self, entity_id: str) -> bool:
+        """Return whether an entity exists and is available: Home Assistant silently skips the others."""
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state != STATE_UNAVAILABLE
+
+    async def _async_refresh_mode_switches(self, only: set[str] | None = None) -> None:
         """Turn on the switches of the active day mode, and off those of the others.
 
         The configuration maps each day mode key to a list of switches (stored
@@ -1628,6 +1650,9 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         A Scheduler schedule that sets a climate's temperature, preset or HVAC
         mode is left alone: ha-chauffage schedules the climates now, and the
         two would fight. A repair lists such schedules.
+
+        A switch that is unavailable, or whose call failed, is remembered and
+        set on a later poll; `only` restricts the run to those.
         """
         per_mode: dict[str, list[str]] = self._config.get(CONF_SCHEDULERS_PER_MODE, {}) or {}
         listed = {switch for switches in per_mode.values() for switch in switches or []}
@@ -1642,14 +1667,36 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         to_disable: set[str] = listed - to_enable
         to_enable -= set(climate_schedules)
         to_disable -= set(climate_schedules)
+        if only is not None:
+            to_enable &= only
+            to_disable &= only
+
+        pending = {switch for switch in to_enable | to_disable if not self._is_reachable(switch)}
+        to_enable -= pending
+        to_disable -= pending
 
         # Turn off first so two modes' switches are never on together
         if to_disable:
             _LOGGER.info("Turning OFF switches: %s", sorted(to_disable))
-            await self._async_switch("turn_off", sorted(to_disable))
+            if not await self._async_switch("turn_off", sorted(to_disable)):
+                pending |= self._not_in_state(to_disable, STATE_OFF)
         if to_enable:
             _LOGGER.info("Turning ON switches: %s", sorted(to_enable))
-            await self._async_switch("turn_on", sorted(to_enable))
+            if not await self._async_switch("turn_on", sorted(to_enable)):
+                pending |= self._not_in_state(to_enable, STATE_ON)
+
+        if pending != self._pending_switches:
+            if pending - self._pending_switches:
+                _LOGGER.warning("Switches that could not be set, tried again once they answer: %s", sorted(pending))
+            self._pending_switches = pending
+            await self._async_save_state()
+
+    def _not_in_state(self, switches: set[str], wanted: str) -> set[str]:
+        """Return the switches a failed call did not bring to `wanted`."""
+        return {
+            switch for switch in switches
+            if (state := self.hass.states.get(switch)) is None or state.state != wanted
+        }
 
     def _update_climate_schedules_issue(self, climate_schedules: list[str]) -> None:
         """Raise, or clear, the repair listing the Scheduler schedules left alone."""
@@ -1709,14 +1756,17 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         await self._cover_manager.async_close_covers_now()
         self.async_update_listeners()
 
-    async def _async_switch(self, service: str, entity_ids: list[str]) -> None:
+    async def _async_switch(self, service: str, entity_ids: list[str]) -> bool:
         """Call switch.turn_on/turn_off and wait for it, logging a failure.
 
         Blocking, so a failure (a switch deleted, its integration unloaded)
         surfaces here instead of vanishing in a fire-and-forget task, and caught, so it cannot fail the coordinator
-        update that triggered the mode change.
+        update that triggered the mode change. Returns whether the call
+        succeeded.
         """
         try:
             await self.hass.services.async_call("switch", service, {"entity_id": entity_ids}, blocking=True)
         except (HomeAssistantError, vol.Invalid) as err:
             _LOGGER.warning("switch.%s failed for %s: %s", service, entity_ids, err)
+            return False
+        return True

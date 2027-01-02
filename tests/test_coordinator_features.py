@@ -601,6 +601,120 @@ class TestOverlappingModeChanges:
         assert coordinator.day_mode_key == "remote"
         assert states == {"switch.h": "off", "switch.w": "off", "switch.r": "on"}
 
+class TestUnreachableModeSwitches:
+    """A switch that could not be set at the mode change is set once it answers."""
+
+    WEDNESDAY = datetime(2026, 3, 11, 10, 0, 0)
+
+    def _setup(self, states: dict[str, str], fail: bool = False):
+        from homeassistant.exceptions import HomeAssistantError
+
+        sent: list[tuple[str, list[str]]] = []
+        failing = [fail]
+
+        async def _call(domain, service, data=None, **_kwargs):
+            if domain != "switch":
+                return None
+            sent.append((service, data["entity_id"]))
+            if failing[0]:
+                raise HomeAssistantError("timeout")
+            for entity_id in data["entity_id"]:
+                states[entity_id] = "on" if service == "turn_on" else "off"
+            return None
+
+        hass = make_mock_hass()
+        hass.states.get.side_effect = lambda entity_id: (
+            MagicMock(state=states[entity_id], attributes={}) if entity_id in states else None
+        )
+        hass.services.async_call = AsyncMock(side_effect=_call)
+        coordinator = HomeShiftCoordinator(
+            hass, make_mock_entry(schedulers_per_mode={"home": ["switch.h"], "work": ["switch.w"]})
+        )
+        coordinator._store = MagicMock(async_save=AsyncMock())
+        set_day_mode(coordinator, "Travail")
+        return coordinator, sent, failing
+
+    async def _poll(self, coordinator):
+        with patch("custom_components.homeshift.coordinator.dt_util") as mock_dt:
+            mock_dt.now.return_value = self.WEDNESDAY
+            await coordinator.async_update_data()
+
+    @pytest.fixture
+    def states(self):
+        return {
+            "calendar.teletravail": "off",
+            "calendar.jours_feries": "off",
+            "switch.h": "on",
+            "switch.w": "unavailable",
+        }
+
+    async def test_an_unavailable_switch_is_set_when_it_comes_back(self, states, caplog):
+        coordinator, sent, _failing = self._setup(states)
+        await coordinator.async_refresh_schedulers()
+        assert sent == [("turn_off", ["switch.h"])]
+        assert "switch.w" in caplog.text
+
+        await self._poll(coordinator)  # still unavailable: nothing to send
+        assert len(sent) == 1
+
+        states["switch.w"] = "off"
+        await self._poll(coordinator)
+        assert sent[1:] == [("turn_on", ["switch.w"])]
+
+        states["switch.w"] = "off"  # turned off by hand afterwards: left alone
+        await self._poll(coordinator)
+        assert len(sent) == 2
+
+    async def test_a_switch_not_loaded_yet_is_set_too(self, states):
+        del states["switch.w"]
+        coordinator, sent, _failing = self._setup(states)
+        await coordinator.async_refresh_schedulers()
+
+        states["switch.w"] = "off"
+        await self._poll(coordinator)
+
+        assert ("turn_on", ["switch.w"]) in sent
+
+    async def test_a_failed_call_is_tried_again(self, states):
+        states["switch.w"] = "off"
+        states["switch.h"] = "off"
+        coordinator, sent, failing = self._setup(states, fail=True)
+        await coordinator.async_refresh_schedulers()
+        sent.clear()
+        failing[0] = False
+
+        await self._poll(coordinator)
+
+        # switch.h already reads off: only the one in the wrong state is sent again.
+        assert sent == [("turn_on", ["switch.w"])]
+
+    async def test_the_mode_in_force_when_it_comes_back_decides(self, states):
+        coordinator, sent, _failing = self._setup(states)
+        await coordinator.async_refresh_schedulers()
+        set_day_mode(coordinator, "Maison")
+        await coordinator.async_refresh_schedulers()
+        sent.clear()
+        coordinator._override_until = self.WEDNESDAY + timedelta(hours=1)
+
+        states["switch.w"] = "on"
+        await self._poll(coordinator)
+
+        assert sent == [("turn_off", ["switch.w"])]
+
+    async def test_a_restart_keeps_the_switches_to_set(self, states):
+        coordinator, _sent, _failing = self._setup(states)
+        await coordinator.async_refresh_schedulers()
+        saved = coordinator._store.async_save.call_args.args[0]
+        assert saved["pending_switches"] == ["switch.w"]
+
+        restarted, sent, _failing = self._setup(states)
+        restarted._store.async_load = AsyncMock(return_value=saved)
+        await restarted.async_restore_state()
+        states["switch.w"] = "off"
+        await self._poll(restarted)
+
+        assert sent == [("turn_on", ["switch.w"])]
+
 
 # ---------------------------------------------------------------------------
 # ha-chauffage

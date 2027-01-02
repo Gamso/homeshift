@@ -8,9 +8,9 @@ cannot: entity ids, translations, setup/unload and reloads.
 from __future__ import annotations
 
 import pytest
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_mock_service, mock_restore_cache
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State, SupportsResponse
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.homeshift.const import (
@@ -630,3 +630,71 @@ async def test_the_auto_start_stop_sensor_goes_with_its_configuration(hass: Home
     hass.config_entries.async_update_entry(entry, options={})
     await hass.async_block_till_done()
     assert "sensor.homeshift_auto_start_stop" not in homeshift_entity_ids(hass, entry)
+
+
+# -- durations across a restart -------------------------------------------------
+
+
+def _coordinator_store(entry: MockConfigEntry, **data) -> dict:
+    key = f"custom_components.homeshift.coordinator.state.{entry.entry_id}"
+    return {key: {"version": 1, "minor_version": 1, "key": key, "data": data}}
+
+
+async def test_a_restart_in_the_early_window_keeps_the_early_mode(
+    hass: HomeAssistant, freezer, hass_storage: dict
+) -> None:
+    """Remote was pre-activated 15 min before its event: a restart must not switch to Work and back."""
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to("2027-01-04T08:45:00+01:00")  # a Monday
+
+    async def get_events(call):
+        entity_id = call.data["entity_id"]
+        entity_id = entity_id if isinstance(entity_id, str) else entity_id[0]
+        event = {"summary": "Remote", "start": "2027-01-04T09:00:00+01:00", "end": "2027-01-04T18:00:00+01:00"}
+        return {entity_id: {"events": [event] if entity_id == WORK_CALENDAR else []}}
+
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    turned_on = async_mock_service(hass, "switch", "turn_on")
+    turned_off = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.work", "off")
+    hass.states.async_set("switch.remote", "on")
+    entry = make_entry(options={"schedulers_per_mode": {"work": ["switch.work"], "remote": ["switch.remote"]}})
+    hass_storage.update(
+        _coordinator_store(
+            entry, day_mode_key="remote", override_duration_minutes=45, early_switch_minutes=30
+        )
+    )
+
+    await setup_entry(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get("select.homeshift_day_mode").state == "Remote"
+    assert hass.states.get("number.homeshift_early_switch").state == "30.0"
+    assert hass.states.get("number.homeshift_override_duration").state == "45.0"
+    assert turned_on == [] and turned_off == []
+
+
+async def test_durations_saved_by_an_older_version_still_come_back(hass: HomeAssistant, hass_storage: dict) -> None:
+    """Nothing stored by the coordinator yet: the number entities restore their last state."""
+    mock_restore_cache(
+        hass, [State("number.homeshift_early_switch", "30"), State("number.homeshift_override_duration", "60")]
+    )
+    entry = make_entry()
+    hass_storage.update(_coordinator_store(entry, day_mode_key="work"))
+
+    await setup_entry(hass, entry)
+
+    assert hass.states.get("number.homeshift_early_switch").state == "30.0"
+    assert hass.states.get("number.homeshift_override_duration").state == "60.0"
+
+
+async def test_a_duration_is_stored_when_it_is_set(hass: HomeAssistant, hass_storage: dict) -> None:
+    entry = make_entry()
+    await setup_entry(hass, entry)
+
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.homeshift_early_switch", "value": 90}, blocking=True
+    )
+
+    [data] = [stored["data"] for key, stored in hass_storage.items() if "coordinator.state" in key]
+    assert data["early_switch_minutes"] == 90

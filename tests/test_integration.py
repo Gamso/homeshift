@@ -485,6 +485,8 @@ async def test_options_menu_marks_the_unsaved_sections(hass: HomeAssistant, free
     assert flow["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["daily_cover_close_elevation"] == -4
     assert "close_section" not in entry.options
+    # Saving the options reloads the entry: let it finish before the teardown.
+    await hass.async_block_till_done()
 
 
 # ---------------------------------------------------------------------------

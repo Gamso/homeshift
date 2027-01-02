@@ -2684,6 +2684,130 @@ class TestServiceFailuresAreContained:
         turn_on = [c for c in hass.services.async_call.call_args_list if c.args[1] == "turn_on"]
         assert turn_on and turn_on[0].kwargs["blocking"] is True
 
+class TestARetryLeavesTheOtherCoversAlone:
+    """While one cover fails, the retries only reach that cover."""
+
+    def _setup(self, **options):
+        from homeassistant.exceptions import HomeAssistantError
+
+        from custom_components.homeshift.const import CONF_DAILY_COVER_ITEMS
+
+        hass = make_mock_hass()
+        states: dict = {}
+        hass.states.get.side_effect = states.get
+        failing = {"cover.panne"}
+
+        async def _call(_domain, _service, data=None, **_kwargs):
+            if data["entity_id"] in [[cover] for cover in failing]:
+                raise HomeAssistantError("the motor does not answer")
+
+        hass.services.async_call = AsyncMock(side_effect=_call)
+        entry = make_mock_entry()
+        entry.options = {CONF_DAILY_COVER_ITEMS: _cover_items("cover.salon", "cover.panne"), **options}
+        manager = HomeShiftCoordinator(hass, entry)._cover_manager
+        manager._async_save_state = AsyncMock()
+        manager.cover_open_time, manager.daily_close_time = "08:30", "21:40"
+        return hass, manager, failing, states
+
+    def _sent(self, hass):
+        sent = [(call.args[1], call.args[2]["entity_id"]) for call in hass.services.async_call.call_args_list]
+        hass.services.async_call.reset_mock()
+        return sent
+
+    async def test_the_open_is_retried_for_the_failed_cover_only(self):
+        hass, manager, failing, _states = self._setup()
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30))
+        assert self._sent(hass) == [("open_cover", ["cover.salon"]), ("open_cover", ["cover.panne"])]
+        # The day started for the covers: a later mode change leaves the open time alone.
+        assert manager.opened_on(date(2026, 7, 1))
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 35))
+        assert self._sent(hass) == [("open_cover", ["cover.panne"])]
+
+        failing.clear()
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 40))
+        assert self._sent(hass) == [("open_cover", ["cover.panne"])]
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 45))
+        assert self._sent(hass) == []
+
+    async def test_the_close_is_retried_for_the_failed_cover_only(self):
+        """A cover reopened by hand in the evening stays open."""
+        hass, manager, _failing, _states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 40))
+        assert self._sent(hass) == [("close_cover", ["cover.salon"]), ("close_cover", ["cover.panne"])]
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 45))
+        assert self._sent(hass) == [("close_cover", ["cover.panne"])]
+
+    async def test_a_my_button_is_not_pressed_again(self):
+        from custom_components.homeshift.const import CONF_DAILY_COVER_ITEMS
+
+        items = _cover_items("cover.panne") + [
+            {"cover": "cover.salon", "window_sensor": "", "my_button": "button.salon_my"}
+        ]
+        hass, manager, _failing, _states = self._setup(**{CONF_DAILY_COVER_ITEMS: items})
+        manager._daily_opened_date = date(2026, 7, 1)
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 40))
+        assert ("press", "button.salon_my") in self._sent(hass)
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 45))
+        assert self._sent(hass) == [("close_cover", ["cover.panne"])]
+
+    async def test_a_cover_behind_an_open_window_is_reported_despite_the_failure(self):
+        from custom_components.homeshift.const import CONF_DAILY_COVER_ITEMS
+
+        items = _cover_items("cover.panne") + [
+            {"cover": "cover.salon", "window_sensor": "binary_sensor.salon", "my_button": ""}
+        ]
+        _hass, manager, _failing, states = self._setup(**{CONF_DAILY_COVER_ITEMS: items})
+        states["binary_sensor.salon"] = MagicMock(state="on")
+        manager._daily_opened_date = date(2026, 7, 1)
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 40))
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 45))
+
+        assert manager.covers_left_open == {"cover.salon": "binary_sensor.salon"}
+
+    async def test_a_cover_closed_against_the_heat_is_not_reopened_by_a_retry(self):
+        from custom_components.homeshift.const import CONF_COVER_ENTITIES
+
+        hass, manager, failing, _states = self._setup(**{CONF_COVER_ENTITIES: ["cover.panne"]})
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30))
+        self._sent(hass)
+        manager._heat_closed = True
+        failing.clear()
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 35))
+
+        assert self._sent(hass) == []
+
+    async def test_the_next_day_starts_afresh(self):
+        hass, manager, _failing, _states = self._setup()
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30))
+        self._sent(hass)
+
+        await manager.async_check_daily_schedule(datetime(2026, 7, 2, 8, 30))
+
+        assert self._sent(hass) == [("open_cover", ["cover.salon"]), ("open_cover", ["cover.panne"])]
+
+    async def test_a_restart_keeps_the_covers_already_reached(self):
+        hass, manager, _failing, _states = self._setup()
+        await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30))
+        self._sent(hass)
+        manager._store.async_save = AsyncMock()
+        await type(manager)._async_save_state(manager)
+        saved = manager._store.async_save.await_args.args[0]
+
+        _hass, restarted, _failing, _states = self._setup()
+        restarted._hass = hass
+        restarted._store.async_load = AsyncMock(return_value=saved)
+        await restarted.async_restore_state()
+        await restarted.async_check_daily_schedule(datetime(2026, 7, 1, 8, 35))
+
+        assert self._sent(hass) == [("open_cover", ["cover.panne"])]
+
 
 class TestManualCoverActions:
     """The Open/Close covers buttons and services (feature: manual cover control)."""
@@ -3163,7 +3287,7 @@ class TestDailyCoverIndividualCovers:
         await coordinator._cover_manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 40, 0))
 
     async def test_every_configured_cover_is_opened(self):
-        """The open call targets every cover of the list, in configured order."""
+        """Every cover of the list is opened, in configured order, each by its own call."""
         hass = self._hass_with_states({})
         entry = self._make_entry(
             [{"cover": "cover.chambre", "window_sensor": "binary_sensor.fenetre_chambre"}],
@@ -3174,9 +3298,11 @@ class TestDailyCoverIndividualCovers:
 
         await coordinator._cover_manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30, 0))
 
-        call = hass.services.async_call.call_args
-        assert call.args[1] == "open_cover"
-        assert call.args[2]["entity_id"] == ["cover.volets", "cover.chambre"]
+        calls = hass.services.async_call.call_args_list
+        assert [(call.args[1], call.args[2]["entity_id"]) for call in calls] == [
+            ("open_cover", ["cover.volets"]),
+            ("open_cover", ["cover.chambre"]),
+        ]
 
     async def test_closes_individual_cover_when_window_is_closed(self):
         """A cover whose window sensor reads 'off' closes normally."""

@@ -1393,7 +1393,7 @@ class HomeShiftCard extends LitElement {
                 ([left, duration, delay, drift, top]) =>
                   html`<span
                     class="particle"
-                    style="left: ${left}%; --y: ${top}%; --d: ${duration}s; --dl: ${delay}s; --dx: ${drift}px"
+                    style="--x: ${left}%; --y: ${top}%; --d: ${duration}s; --dl: ${delay}s; --dx: ${drift}px"
                   ></span>`,
               )}
             </div>`

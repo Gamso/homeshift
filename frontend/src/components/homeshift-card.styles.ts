@@ -131,6 +131,7 @@ export const cardStyles = css`
 
   .particle {
     position: absolute;
+    left: var(--x);
     opacity: 0;
   }
 
@@ -154,16 +155,20 @@ export const cardStyles = css`
   }
 
   ha-card[data-mode="ventilation"] .particle {
+    /* As wide as the card, so that translateX(100%) crosses it: moving
+       "left" instead would lay the card out again on every frame. Only the
+       first 34px are drawn. */
     top: var(--y);
-    width: 34px;
+    left: 0;
+    width: 100%;
     height: 2px;
-    border-radius: 2px;
     background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(170, 255, 225, 0.75),
-      transparent
-    );
+        90deg,
+        transparent,
+        rgba(170, 255, 225, 0.75),
+        transparent
+      )
+      0 0 / 34px 100% no-repeat;
     animation: breeze var(--d) linear var(--dl) infinite;
   }
 
@@ -197,14 +202,14 @@ export const cardStyles = css`
 
   @keyframes breeze {
     from {
-      left: -40px;
+      transform: translateX(-40px);
       opacity: 0;
     }
     20% {
       opacity: 0.8;
     }
     to {
-      left: 100%;
+      transform: translateX(100%);
       opacity: 0;
     }
   }

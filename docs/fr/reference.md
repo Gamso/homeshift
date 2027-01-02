@@ -66,10 +66,10 @@ L'heure de fermeture du jour, `HH:MM`.
 
 ### `binary_sensor.homeshift_covers_left_open`
 
-`on` quand la fermeture du soir a dû laisser des volets ouverts à cause d'une fenêtre ouverte (`device_class: problem`).
+`on` quand la fermeture du soir a dû laisser des volets ouverts à cause d'une fenêtre ouverte, ou n'a pas pu les fermer : [indisponibles](covers.md#un-volet-indisponible-à-lheure-prévue), ou commande en échec (`device_class: problem`).
 
-- **Attributs :** `covers` (ex. `["cover.volet_chambre"]`), `window_sensors` (le capteur qui a retenu chacun), `count`, `checked_on`
-- Se remet à zéro quand les horaires du lendemain sont calculés, pas quand la fenêtre est fermée. Avec [Fermer dès que la fenêtre se referme](covers.md#fermer-dès-que-la-fenêtre-se-referme), un volet sort de la liste dès que HomeShift le ferme.
+- **Attributs :** `covers` (ex. `["cover.volet_chambre"]`), `window_sensors` (le capteur qui a retenu chacun, s'il y en a un), `count`, `checked_on`
+- Se remet à zéro quand les horaires du lendemain sont calculés, pas quand la fenêtre est fermée. Avec [Fermer dès que la fenêtre se referme](covers.md#fermer-dès-que-la-fenêtre-se-referme), un volet sort de la liste dès que HomeShift le ferme. Un volet qui était indisponible aussi.
 - Survit à un redémarrage.
 
 Une notification quand des volets restent ouverts :

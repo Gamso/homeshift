@@ -66,10 +66,10 @@ Today's closing time, `HH:MM`.
 
 ### `binary_sensor.homeshift_covers_left_open`
 
-`on` when tonight's close had to leave covers up because of an open window (`device_class: problem`).
+`on` when tonight's close had to leave covers up because of an open window, or could not close them: [unavailable](covers.md#a-cover-unavailable-at-its-time), or a failed command (`device_class: problem`).
 
-- **Attributes:** `covers` (e.g. `["cover.volet_chambre"]`), `window_sensors` (the sensor that kept each one up), `count`, `checked_on`
-- Clears when the next day's schedule is computed, not when the window is shut. With [Close When The Window Shuts](covers.md#closing-once-the-window-is-shut), a cover drops off the list once HomeShift closes it.
+- **Attributes:** `covers` (e.g. `["cover.volet_chambre"]`), `window_sensors` (the sensor that kept each one up, if any), `count`, `checked_on`
+- Clears when the next day's schedule is computed, not when the window is shut. With [Close When The Window Shuts](covers.md#closing-once-the-window-is-shut), a cover drops off the list once HomeShift closes it. So does one that was unavailable.
 - Survives a restart.
 
 A notification when covers stay open:

@@ -104,9 +104,10 @@ class HomeShiftCoversLeftOpenSensor(CoordinatorEntity[HomeShiftCoordinator], Bin
     them.
 
     Only registered when the daily schedule drives at least one cover
-    (CONF_DAILY_COVER_ITEMS). Stays on until the next calendar day's schedule
-    is computed: closing the window does not bring the cover down, so the
-    warning outlives the open window that caused it.
+    (CONF_DAILY_COVER_ITEMS). Also lists a cover that was unavailable, or
+    whose close failed, until it is closed. Stays on until the next calendar
+    day's schedule is computed: closing the window does not bring the cover
+    down, so the warning outlives the open window that caused it.
     """
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -131,6 +132,6 @@ class HomeShiftCoversLeftOpenSensor(CoordinatorEntity[HomeShiftCoordinator], Bin
         return {
             "count": len(left_open),
             "covers": list(left_open),
-            "window_sensors": dict(left_open),
+            "window_sensors": {cover: sensor for cover, sensor in left_open.items() if sensor},
             "checked_on": checked_on.isoformat() if checked_on else None,
         }

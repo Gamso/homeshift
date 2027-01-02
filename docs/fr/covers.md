@@ -115,6 +115,17 @@ Avec **Fermer dès que la fenêtre se referme** activé (*Horaires d'ouverture e
 
 Sans cette option, un volet sauté reste ouvert pour la nuit, et l'avertissement sert de rappel pour le fermer à la main.
 
+### Un volet indisponible à l'heure prévue
+
+Un volet `unavailable` au moment de bouger, ou dont la commande échoue, bouge dès qu'il répond à nouveau, sans toucher aux autres :
+
+- une ouverture du matin manquée est rattrapée jusqu'à la fermeture du soir,
+- une fermeture du soir manquée est rattrapée pendant la nuit, jusqu'au lendemain matin. En attendant, `binary_sensor.homeshift_covers_left_open` signale le volet,
+- pas tant qu'il est [en pause](#mettre-des-volets-en-pause) ou fermé [contre la chaleur](#protection-contre-la-chaleur), et une fenêtre ouverte le retient toujours le soir,
+- pas si vous appuyez sur le bouton inverse : **Fermer les volets** annule une ouverture manquée, **Ouvrir les volets** une fermeture manquée.
+
+Un avertissement dans le journal nomme les volets concernés. La fermeture contre la chaleur n'est pas rattrapée ainsi.
+
 ### Position My au lieu d'une fermeture complète
 
 Donnez à un volet un **Bouton position favorite My** (le bouton qui envoie un volet Somfy RTS ou similaire à sa position favorite) : la fermeture du soir appuie sur ce bouton au lieu d'envoyer `close_cover`. Une fenêtre ouverte reste prioritaire, et l'ouverture du matin ne change pas. C'est par volet, indépendant du bouton My de la protection contre la chaleur.
@@ -173,4 +184,4 @@ Avec une **Entité météo (fermeture anticipée)** fournissant des prévisions 
 
 ## Après un redémarrage
 
-Ce que les volets ont déjà fait aujourd'hui (ouverts, fermés, fermés contre la chaleur, prévision vérifiée), les volets restés ouverts, ceux qui attendent leur fenêtre et les pauses sont enregistrés : un redémarrage en pleine journée ne perd rien. Ces données sont supprimées avec l'intégration.
+Ce que les volets ont déjà fait aujourd'hui (ouverts, fermés, fermés contre la chaleur, prévision vérifiée), les volets restés ouverts, ceux qui doivent encore bouger, ceux qui attendent leur fenêtre et les pauses sont enregistrés : un redémarrage en pleine journée ne perd rien. Ces données sont supprimées avec l'intégration.

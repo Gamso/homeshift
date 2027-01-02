@@ -115,6 +115,17 @@ With **Close as soon as the window is shut** on (*Opening and closing times*, **
 
 Without that option, a skipped cover stays up for the night, and the warning is the signal to close it by hand.
 
+### A cover unavailable at its time
+
+A cover that is `unavailable` when it should move, or whose command fails, moves as soon as it answers again, and the others are left alone:
+
+- a missed morning open is caught up until the evening close,
+- a missed evening close is caught up during the night, until the next morning. Meanwhile, `binary_sensor.homeshift_covers_left_open` names the cover,
+- not while it is [paused](#pausing-covers) nor closed [against the heat](#heat-protection), and an open window still keeps it up in the evening,
+- not once you press the opposite button: **Close covers** drops a missed open, **Open covers** a missed close.
+
+A warning in the log names the covers concerned. The close against the heat is not caught up this way.
+
 ### My position instead of a full close
 
 Give a cover a **My favourite position button** (the button that sends a Somfy RTS or similar cover to its favourite position) and the evening close presses that button instead of sending `close_cover`. An open window still wins, and the morning open does not change. This is per cover, separate from heat protection's own My button.
@@ -173,4 +184,4 @@ With a **Weather entity (early close)** (daily forecasts), HomeShift also checks
 
 ## After a restart
 
-What the covers already did today (opened, closed, closed against the heat, forecast checked), the covers left open, those waiting for their window and the pauses are saved, so a restart in the middle of the day loses nothing. This state is deleted with the integration.
+What the covers already did today (opened, closed, closed against the heat, forecast checked), the covers left open, those still to move, those waiting for their window and the pauses are saved, so a restart in the middle of the day loses nothing. This state is deleted with the integration.

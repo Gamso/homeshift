@@ -66,6 +66,17 @@ def make_mock_hass() -> MagicMock:
     return hass
 
 
+def states_get(states: dict):
+    """Return a states.get serving `states`, with every cover and button not listed there available."""
+
+    def _get(entity_id: str):
+        if entity_id not in states and entity_id.startswith(("cover.", "button.")):
+            return MagicMock(state="unknown", attributes={})
+        return states.get(entity_id)
+
+    return _get
+
+
 def make_mock_entry(
     calendar_entity: str = "calendar.teletravail",
     holiday_calendar: str = "calendar.jours_feries",

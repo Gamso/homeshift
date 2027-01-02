@@ -46,6 +46,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "covers_left_open_date": manager.covers_left_open_date.isoformat() if manager.covers_left_open_date else None,
         "close_when_window_shuts": manager.close_when_window_shuts,
         "waiting_for_window": manager.waiting_for_window,
+        "missed_opens": manager.missed_opens,
+        "missed_closes": manager.missed_closes,
         "inhibited": {
             cover: until.isoformat() if until else None
             for cover, until in manager.inhibitions(dt_util.now()).items()

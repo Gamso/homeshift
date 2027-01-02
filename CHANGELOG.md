@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.1.1
+
+Changes since **3.1.0**.
+
+### 🐛 Fixes
+
+**Covers**
+- A cover unavailable at its opening or closing time is no longer forgotten: it moves as soon as it answers, until the evening close for a missed open, and until the next morning for a missed close. Meanwhile, `binary_sensor.homeshift_covers_left_open` lists a cover that could not be closed. See [A cover unavailable at its time](docs/en/covers.md#a-cover-unavailable-at-its-time).
+- When one cover fails, only that one is tried again. The others used to get the command again every five minutes, which reopened a cover closed since by hand or against the heat.
+- A weather forecast that arrives late no longer closes covers after the evening close, nor closes again a cover reopened by hand.
+- An opening time that cannot be read, such as `8h30`, is refused in the options. It used to be saved, and the covers then never opened in that mode.
+
+**Day mode**
+- Two mode changes in a row no longer leave the switches of both modes on: the last one wins.
+- A switch unavailable when the mode changes is set once it answers, instead of waiting for the next change.
+- Restarting Home Assistant during an early switch no longer changes the mode and back. The first restart after this update can still do it once.
+- The early switch also works while an event without a mode is running, such as a birthday.
+- `sensor.homeshift_next_mode_at` takes the manual override into account, and announces no change during an absence chosen by hand.
+- The holiday mode ends at midnight, instead of up to five minutes later.
+- The repair about Scheduler schedules acting on a climate disappears once the configuration is fixed, without a restart.
+
+**Card**
+- The early switch text no longer gives a wrong start time for a weekend, a day off or an all-day event. `sensor.homeshift_next_mode_at` has a new `event_start` attribute, the real start of an anticipated event.
+- The schedules panel no longer stays on "loading" when ha-chauffage's card fails.
+- The ventilation animation no longer makes the browser lay the card out on every frame.
+
 ## 3.1.0
 
 Changes since **3.0.0**.

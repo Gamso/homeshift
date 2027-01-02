@@ -716,13 +716,15 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         if self._day_mode != old_mode:
             now = dt_util.now()
             await self._async_follow_mode_change(now, "manual mode change")
-            # The prediction compares the coming modes with the current one:
-            # computed for the old mode, it would stay wrong until the next poll.
-            await self._async_refresh_next_mode_prediction(
-                self._readable_calendar_state(now),
-                now,
-                context="Next-mode prediction updated after a manual change",
-            )
+        # The prediction compares the coming modes with the current one, and
+        # waits for the override to end: even the same mode picked again moves
+        # it. Left alone, it would stay wrong until the next poll.
+        now = dt_util.now()
+        await self._async_refresh_next_mode_prediction(
+            self._readable_calendar_state(now),
+            now,
+            context="Next-mode prediction updated after a manual change",
+        )
         # Rebuild and broadcast the full data dict so downstream sensors pick up
         # the new day_mode and override_until immediately (rather than stale data).
         self.async_set_updated_data(self._build_result())
@@ -1352,7 +1354,13 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
         2. Build inflection points: every event start/end + midnight boundaries.
         3. For each inflection point (chronological), compute the active mode.
         4. Return the first point where the mode differs from the current mode.
+
+        A mode picked by hand delays all of this: nothing changes before its
+        override ends, and an absence picked by hand lasts until the user ends it.
         """
+        if self._day_mode == self._mode_absence and self._absence_is_manual:
+            return self._day_mode, None
+
         calendar_entity = self._config.get(CONF_CALENDAR_ENTITY, "")
         now_naive = self._to_naive(now)
 
@@ -1438,6 +1446,16 @@ class HomeShiftCoordinator(DataUpdateCoordinator):
                     early_dt = start_dt - early_delta
                     if self._to_naive(early_dt) > now_naive:
                         candidates.add(early_dt)
+
+        # Nothing changes while a manual override runs: the mode is set again
+        # the moment it ends, then at the inflection points that follow.
+        if (override_end := self._override_until) is not None:
+            if override_end.tzinfo is not None and now.tzinfo is not None:
+                override_end = override_end.astimezone(now.tzinfo)
+            override_naive = self._to_naive(override_end)
+            if override_naive > now_naive:
+                candidates = {candidate for candidate in candidates if self._to_naive(candidate) > override_naive}
+                candidates.add(override_end)
 
         # Parse every event once instead of once per candidate below
         prepared_events = self._prepare_events(upcoming, now.tzinfo)

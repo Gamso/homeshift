@@ -15,6 +15,7 @@ from .conftest import (
     make_mock_hass,
     make_mock_entry,
     make_calendar_state,
+    states_get,
 )
 
 try:
@@ -2580,12 +2581,14 @@ class TestServiceFailuresAreContained:
 
         with caplog.at_level("WARNING"):
             await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 30, 0))
-        assert manager._daily_opened_date is None
+        assert manager.missed_opens == ["cover.volets"]
+        assert not manager.opened_on(date(2026, 7, 1))
         assert "open_cover failed" in caplog.text
 
         hass.services.async_call.side_effect = None
         await manager.async_check_daily_schedule(datetime(2026, 7, 1, 8, 35, 0))
-        assert manager._daily_opened_date == date(2026, 7, 1)
+        assert manager.missed_opens == []
+        assert manager.opened_on(date(2026, 7, 1))
 
     async def test_a_refused_service_payload_is_contained_too(self, caplog):
         """A service schema error (vol.Invalid) is logged like any failure, not raised."""
@@ -2599,7 +2602,7 @@ class TestServiceFailuresAreContained:
         with caplog.at_level("WARNING"):
             await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 30, 0))
 
-        assert manager._daily_closed_date is None
+        assert manager.missed_closes == ["cover.volets"]
         assert "close_cover failed" in caplog.text
 
     async def test_a_failed_close_is_not_marked_done(self):
@@ -2610,7 +2613,7 @@ class TestServiceFailuresAreContained:
 
         await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 30, 0))
 
-        assert manager._daily_closed_date is None
+        assert manager.missed_closes == ["cover.volets"]
 
     async def test_a_failed_reactive_close_leaves_the_cover_unprotected_for_a_retry(self):
         from custom_components.homeshift.const import CONF_COVER_ENTITIES, CONF_COVER_TEMP_SENSOR
@@ -2694,7 +2697,7 @@ class TestARetryLeavesTheOtherCoversAlone:
 
         hass = make_mock_hass()
         states: dict = {}
-        hass.states.get.side_effect = states.get
+        hass.states.get.side_effect = states_get(states)
         failing = {"cover.panne"}
 
         async def _call(_domain, _service, data=None, **_kwargs):
@@ -2768,7 +2771,7 @@ class TestARetryLeavesTheOtherCoversAlone:
         await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 40))
         await manager.async_check_daily_schedule(datetime(2026, 7, 1, 21, 45))
 
-        assert manager.covers_left_open == {"cover.salon": "binary_sensor.salon"}
+        assert manager.covers_left_open == {"cover.salon": "binary_sensor.salon", "cover.panne": ""}
 
     async def test_a_cover_closed_against_the_heat_is_not_reopened_by_a_retry(self):
         from custom_components.homeshift.const import CONF_COVER_ENTITIES
@@ -2808,6 +2811,194 @@ class TestARetryLeavesTheOtherCoversAlone:
 
         assert self._sent(hass) == [("open_cover", ["cover.panne"])]
 
+class TestAnUnavailableCoverIsCaughtUp:
+    """A cover unavailable at the scheduled time moves once it answers."""
+
+    KITCHEN = "cover.cuisine"
+
+    def _setup(self, items=None, **options):
+        from custom_components.homeshift.const import CONF_DAILY_COVER_ITEMS
+
+        hass = make_mock_hass()
+        states: dict = {self.KITCHEN: MagicMock(state="unavailable")}
+        hass.states.get.side_effect = states_get(states)
+        hass.services.async_call = AsyncMock()
+        entry = make_mock_entry()
+        entry.options = {
+            CONF_DAILY_COVER_ITEMS: items or _cover_items("cover.salon", self.KITCHEN),
+            **options,
+        }
+        manager = HomeShiftCoordinator(hass, entry)._cover_manager
+        manager._async_save_state = AsyncMock()
+        manager.cover_open_time, manager.daily_close_time = "08:30", "21:40"
+        return manager, states
+
+    async def _check(self, manager, *when):
+        """Run the schedule at `when` (day, hour, minute of July 2026) and return the commands sent."""
+        call = manager._hass.services.async_call
+        call.reset_mock()
+        await manager.async_check_daily_schedule(datetime(2026, 7, *when))
+        sent = [(c.args[1], c.args[2]["entity_id"]) for c in call.call_args_list]
+        return [(service, target[0] if isinstance(target, list) else target) for service, target in sent]
+
+    async def test_the_morning_open(self, caplog):
+        manager, states = self._setup()
+
+        assert await self._check(manager, 1, 8, 30) == [("open_cover", "cover.salon")]
+        assert await self._check(manager, 1, 8, 35) == []
+        assert caplog.text.count("could not be opened: ['cover.cuisine']") == 1
+
+        states[self.KITCHEN] = MagicMock(state="closed")
+        assert await self._check(manager, 1, 10, 0) == [("open_cover", self.KITCHEN)]
+        assert await self._check(manager, 1, 10, 5) == []
+
+    async def test_a_morning_open_is_dropped_at_the_evening_close(self):
+        manager, states = self._setup()
+        await self._check(manager, 1, 8, 30)
+
+        assert await self._check(manager, 1, 21, 40) == [("close_cover", "cover.salon")]
+        states[self.KITCHEN] = MagicMock(state="open")
+
+        assert await self._check(manager, 1, 22, 0) == [("close_cover", self.KITCHEN)]
+
+    async def test_the_evening_close_is_caught_up_after_midnight(self):
+        manager, states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+        assert await self._check(manager, 1, 21, 40) == [("close_cover", "cover.salon")]
+        assert manager.covers_left_open == {self.KITCHEN: ""}
+
+        states[self.KITCHEN] = MagicMock(state="open")
+        assert await self._check(manager, 2, 1, 0) == [("close_cover", self.KITCHEN)]
+        assert manager.covers_left_open == {}
+
+    async def test_the_evening_close_is_dropped_at_the_next_morning_open(self):
+        manager, states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+        await self._check(manager, 1, 21, 40)
+
+        states[self.KITCHEN] = MagicMock(state="open")
+        assert await self._check(manager, 2, 8, 30) == [
+            ("open_cover", "cover.salon"),
+            ("open_cover", self.KITCHEN),
+        ]
+        assert manager.missed_closes == []
+
+    async def test_the_evening_close_is_never_caught_up_in_the_daytime(self):
+        """Not even on a day the covers do not open."""
+        manager, states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+        await self._check(manager, 1, 21, 40)
+        manager.cover_open_time, manager._heat_window_fallback = None, "07:00"
+
+        states[self.KITCHEN] = MagicMock(state="open")
+        assert await self._check(manager, 2, 14, 0) == []
+
+    async def test_a_cover_found_closed_gets_no_command(self):
+        manager, states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+        await self._check(manager, 1, 21, 40)
+
+        states[self.KITCHEN] = MagicMock(state="closed")
+        assert await self._check(manager, 1, 22, 0) == []
+        assert manager.covers_left_open == {}
+        assert manager.missed_closes == []
+
+    async def test_a_paused_cover_is_not_caught_up(self):
+        manager, states = self._setup()
+        await self._check(manager, 1, 8, 30)
+        manager._inhibited = {self.KITCHEN: None}
+        states[self.KITCHEN] = MagicMock(state="closed")
+        assert await self._check(manager, 1, 9, 0) == []
+
+        manager._inhibited = {}  # nor once the pause ends
+        assert await self._check(manager, 1, 10, 0) == []
+
+    async def test_a_cover_closed_against_the_heat_is_not_opened(self):
+        from custom_components.homeshift.const import CONF_COVER_ENTITIES
+
+        manager, states = self._setup(**{CONF_COVER_ENTITIES: [self.KITCHEN]})
+        await self._check(manager, 1, 8, 30)
+        manager._heat_closed = True
+
+        states[self.KITCHEN] = MagicMock(state="closed")
+        assert await self._check(manager, 1, 14, 0) == []
+
+    async def test_an_open_window_still_keeps_it_up(self):
+        from custom_components.homeshift.const import CONF_CLOSE_WHEN_WINDOW_SHUTS
+
+        items = [{"cover": self.KITCHEN, "window_sensor": "binary_sensor.w", "my_button": ""}]
+        manager, states = self._setup(items, **{CONF_CLOSE_WHEN_WINDOW_SHUTS: True})
+        manager._daily_opened_date = date(2026, 7, 1)
+        states["binary_sensor.w"] = MagicMock(state="off")
+        await self._check(manager, 1, 21, 40)
+
+        states[self.KITCHEN] = MagicMock(state="open")
+        states["binary_sensor.w"] = MagicMock(state="on")
+        assert await self._check(manager, 1, 22, 0) == []
+        assert manager.covers_left_open == {self.KITCHEN: "binary_sensor.w"}
+
+        states["binary_sensor.w"] = MagicMock(state="off")
+        assert await self._check(manager, 1, 22, 30) == [("close_cover", self.KITCHEN)]
+
+    async def test_a_window_shut_while_the_cover_is_unavailable_keeps_it_waiting(self):
+        from custom_components.homeshift.const import CONF_CLOSE_WHEN_WINDOW_SHUTS
+
+        items = [{"cover": self.KITCHEN, "window_sensor": "binary_sensor.w", "my_button": ""}]
+        manager, states = self._setup(items, **{CONF_CLOSE_WHEN_WINDOW_SHUTS: True})
+        manager._daily_opened_date = date(2026, 7, 1)
+        states["binary_sensor.w"] = MagicMock(state="on")
+        await self._check(manager, 1, 21, 40)
+
+        states["binary_sensor.w"] = MagicMock(state="off")
+        assert await self._check(manager, 1, 22, 0) == []
+        states[self.KITCHEN] = MagicMock(state="open")
+        assert await self._check(manager, 1, 22, 5) == [("close_cover", self.KITCHEN)]
+
+    async def test_an_unavailable_my_button_is_pressed_later(self):
+        items = [{"cover": "cover.salon", "window_sensor": "", "my_button": "button.my"}]
+        manager, states = self._setup(items)
+        manager._daily_opened_date = date(2026, 7, 1)
+        states["button.my"] = MagicMock(state="unavailable")
+        assert await self._check(manager, 1, 21, 40) == []
+
+        states["button.my"] = MagicMock(state="unknown")
+        assert await self._check(manager, 1, 21, 45) == [("press", "button.my")]
+        assert await self._check(manager, 1, 21, 50) == []
+
+    async def test_a_manual_action_the_other_way_drops_it(self):
+        manager, states = self._setup()
+        await self._check(manager, 1, 8, 30)
+        await manager.async_close_covers_now()
+        states[self.KITCHEN] = MagicMock(state="closed")
+        assert await self._check(manager, 1, 9, 0) == []
+
+        states[self.KITCHEN] = MagicMock(state="unavailable")
+        await self._check(manager, 1, 21, 40)
+        await manager.async_open_covers_now()
+        states[self.KITCHEN] = MagicMock(state="open")
+        assert await self._check(manager, 1, 22, 0) == []
+
+    async def test_a_mode_change_still_moves_the_open_time_while_no_cover_opened(self):
+        manager, _states = self._setup(_cover_items(self.KITCHEN))
+        await self._check(manager, 1, 8, 30)
+
+        assert not manager.opened_on(date(2026, 7, 1))
+
+    async def test_a_restart_keeps_what_was_missed(self):
+        manager, _states = self._setup()
+        manager._daily_opened_date = date(2026, 7, 1)
+        await self._check(manager, 1, 21, 40)
+        manager._store.async_save = AsyncMock()
+        await type(manager)._async_save_state(manager)
+        saved = manager._store.async_save.await_args.args[0]
+
+        restarted, states = self._setup()
+        restarted._store.async_load = AsyncMock(return_value=saved)
+        await restarted.async_restore_state()
+        states[self.KITCHEN] = MagicMock(state="open")
+
+        assert await self._check(restarted, 1, 22, 0) == [("close_cover", self.KITCHEN)]
+
 
 class TestManualCoverActions:
     """The Open/Close covers buttons and services (feature: manual cover control)."""
@@ -2821,7 +3012,7 @@ class TestManualCoverActions:
         entry.options = {CONF_DAILY_COVER_ITEMS: items}
         hass = make_mock_hass()
         states = states or {}
-        hass.states.get.side_effect = lambda entity_id: states.get(entity_id)
+        hass.states.get.side_effect = states_get(states)
 
         async def _call(domain, service, data=None, **kwargs):
             if (domain, service) in fail_on:
@@ -3274,7 +3465,7 @@ class TestDailyCoverIndividualCovers:
     def _hass_with_states(self, states: dict):
         hass = make_mock_hass()
         hass.services.async_call = AsyncMock()
-        hass.states.get.side_effect = lambda eid: states.get(eid)
+        hass.states.get.side_effect = states_get(states)
         return hass
 
     def _entity_state(self, value: str, members=None):
@@ -3428,7 +3619,7 @@ class TestDailyCoverIndividualCovers:
 
         calls = [c.args[2]["entity_id"] for c in hass.services.async_call.call_args_list]
         assert calls == [["cover.salon"], ["cover.chambre"]]
-        assert coordinator._cover_manager._daily_closed_date is None
+        assert coordinator._cover_manager.missed_closes == ["cover.salon"]
 
         hass.services.async_call.reset_mock()
         hass.services.async_call.side_effect = None
@@ -3436,7 +3627,7 @@ class TestDailyCoverIndividualCovers:
 
         calls = [c.args[2]["entity_id"] for c in hass.services.async_call.call_args_list]
         assert calls == [["cover.salon"]]
-        assert coordinator._cover_manager._daily_closed_date == date(2026, 7, 1)
+        assert coordinator._cover_manager.missed_closes == []
 
     async def test_schedule_is_computed_with_individual_covers_only(self):
         """Individual covers alone are enough to configure the daily schedule (no group needed)."""
@@ -3482,7 +3673,7 @@ class TestDailyCoverMyPositionButton:
     def _hass_with_states(self, states=None):
         hass = make_mock_hass()
         hass.services.async_call = AsyncMock()
-        hass.states.get.side_effect = lambda eid: (states or {}).get(eid)
+        hass.states.get.side_effect = states_get(states or {})
         return hass
 
     def _entity_state(self, value: str, members=None):
@@ -3715,7 +3906,7 @@ class TestCoverActionsAreNotSentTwice:
             await asyncio.sleep(0)  # yield control mid-call, like a real service
 
         hass.services.async_call = AsyncMock(side_effect=_slow_call)
-        hass.states.get.side_effect = lambda eid: (states or {}).get(eid)
+        hass.states.get.side_effect = states_get(states or {})
         return hass
 
     def _temp_state(self, value):
@@ -4281,7 +4472,7 @@ class TestCoversLeftOpenState:
     def _hass(self, states: dict):
         hass = make_mock_hass()
         hass.services.async_call = AsyncMock()
-        hass.states.get.side_effect = lambda eid: states.get(eid)
+        hass.states.get.side_effect = states_get(states)
         return hass
 
     def _state(self, value: str):
@@ -4468,7 +4659,7 @@ class TestCloseWhenTheWindowShuts:
         self.states = {self.SENSOR: self._state("on"), self.COVER: self._state("open")}
         hass = make_mock_hass()
         hass.services.async_call = AsyncMock()
-        hass.states.get.side_effect = lambda eid: self.states.get(eid)
+        hass.states.get.side_effect = states_get(self.states)
         entry = make_mock_entry()
         entry.options = {
             CONF_DAILY_COVER_ITEMS: [{"cover": self.COVER, "window_sensor": self.SENSOR, "my_button": my_button}],
@@ -4628,7 +4819,8 @@ class TestCloseWhenTheWindowShuts:
             manager = self._manager(enabled=enabled)
             with patch.object(module, "async_track_state_change_event", return_value=MagicMock()) as track:
                 manager.async_setup_listeners()
-            assert [call.args[1] for call in track.call_args_list] == expected, enabled
+            listened = [call.args[1] for call in track.call_args_list if call.args[1] != [self.COVER]]
+            assert listened == expected, enabled
 
     async def test_a_window_shutting_closes_the_cover_and_refreshes_the_entities(self):
         from custom_components.homeshift import cover_manager as module
@@ -4640,7 +4832,7 @@ class TestCloseWhenTheWindowShuts:
         manager._entry.async_create_background_task = lambda _hass, coro, _name: tasks.append(coro)
         with patch.object(module, "async_track_state_change_event", return_value=MagicMock()) as track:
             manager.async_setup_listeners(on_change=on_change)
-        listener = track.call_args.args[2]
+        [listener] = [call.args[2] for call in track.call_args_list if call.args[1] == [self.SENSOR]]
 
         self._shut_window()
         with patch.object(module.dt_util, "now", return_value=datetime(2026, 7, 1, 22, 15)):

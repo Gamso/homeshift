@@ -28,7 +28,8 @@ from astral.sun import (
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
 from homeassistant.helpers.storage import Store
@@ -243,6 +244,15 @@ def _forecast_date(item: dict) -> date | None:
     return dt_util.as_local(parsed).date() if parsed.tzinfo is not None else parsed.date()
 
 
+def _is_available(state: State | None) -> bool:
+    """Return whether an entity exists and is available: Home Assistant silently skips the others.
+
+    'unknown' counts as available: it is the usual state of a cover that
+    reports no position (Somfy RTS) and of a button never pressed.
+    """
+    return state is not None and state.state != STATE_UNAVAILABLE
+
+
 class CoverManager:
     """Manages cover heat-protection and the native daily open/close schedule."""
 
@@ -266,12 +276,14 @@ class CoverManager:
         # or None on a day the covers do not open. Reported by the Cover Open
         # Time sensor, for the same reason.
         self.daily_open_trigger: str | None = None
-        # The covers tonight's close had to leave up, as {cover: window sensor}.
+        # The covers tonight's close had to leave up, as {cover: window sensor};
+        # the sensor is empty for a cover that was unavailable or whose close failed.
         # Persisted so the warning entity survives a restart, and reset when a
         # new calendar day is computed — not when the window is closed, since
         # the cover stays up until someone acts on it. The one exception is a
-        # cover closed behind its shut window (CONF_CLOSE_WHEN_WINDOW_SHUTS),
-        # which drops off the list.
+        # cover closed later on, behind its shut window
+        # (CONF_CLOSE_WHEN_WINDOW_SHUTS) or once it answers again, which drops
+        # off the list.
         self.covers_left_open: dict[str, str] = {}
         self.covers_left_open_date: date | None = None
         # The covers left up by the evening close, as {cover: window sensor},
@@ -294,13 +306,12 @@ class CoverManager:
         # (separate cover group from heat protection).
         self._daily_opened_date: date | None = None
         self._daily_closed_date: date | None = None
-        # The covers today's open / close already reached. While one cover
-        # fails, the action is retried on every poll: the others are left
-        # alone, or a cover moved since (by hand, by heat protection) would
-        # be sent back every five minutes.
-        self._reached_date: date | None = None
-        self._opened_covers: set[str] = set()
-        self._closed_covers: set[str] = set()
+        # The covers the last scheduled open / close could not move: unavailable
+        # at that time, or their call failed. Only these are tried again (see
+        # _async_catch_up), so a cover moved since, by hand or by heat
+        # protection, is left alone.
+        self._missed_opens: set[str] = set()
+        self._missed_closes: set[str] = set()
         # Calendar day the schedule was last computed for. Persisted so that a
         # same-day recomputation (an HA restart re-runs the "new day" path with
         # an empty in-memory date) doesn't wrongly rearm heat protection.
@@ -351,9 +362,8 @@ class CoverManager:
         self._daily_opened_date = _parse_stored_date(stored.get("daily_opened_date"))
         self._daily_closed_date = _parse_stored_date(stored.get("daily_closed_date"))
         self._schedule_computed_date = _parse_stored_date(stored.get("schedule_computed_date"))
-        self._reached_date = _parse_stored_date(stored.get("reached_date"))
-        self._opened_covers = set(stored.get("opened_covers") or [])
-        self._closed_covers = set(stored.get("closed_covers") or [])
+        self._missed_opens = set(stored.get("missed_opens") or [])
+        self._missed_closes = set(stored.get("missed_closes") or [])
         stored_left_open = stored.get("covers_left_open")
         self.covers_left_open = dict(stored_left_open) if isinstance(stored_left_open, dict) else {}
         self.covers_left_open_date = _parse_stored_date(stored.get("covers_left_open_date"))
@@ -391,9 +401,8 @@ class CoverManager:
                     "proactive_checked_date": self._proactive_checked_date.isoformat() if self._proactive_checked_date else None,
                     "daily_opened_date": self._daily_opened_date.isoformat() if self._daily_opened_date else None,
                     "daily_closed_date": self._daily_closed_date.isoformat() if self._daily_closed_date else None,
-                    "reached_date": self._reached_date.isoformat() if self._reached_date else None,
-                    "opened_covers": sorted(self._opened_covers),
-                    "closed_covers": sorted(self._closed_covers),
+                    "missed_opens": sorted(self._missed_opens),
+                    "missed_closes": sorted(self._missed_closes),
                     "schedule_computed_date": self._schedule_computed_date.isoformat() if self._schedule_computed_date else None,
                     "covers_left_open": self.covers_left_open,
                     "covers_left_open_date": self.covers_left_open_date.isoformat() if self.covers_left_open_date else None,
@@ -490,6 +499,8 @@ class CoverManager:
         closing behind a shut window is on, so is a window sensor change: the
         cover it held up closes the moment the window is shut, and on_change
         is called so the entities reporting the covers left up refresh.
+        A cover that missed its scheduled open or close moves as soon as it is
+        available again.
         Returns an unsub callable to register with entry.async_on_unload.
         """
         unsubs: list[Callable[[], None]] = []
@@ -525,6 +536,27 @@ class CoverManager:
 
             _LOGGER.info("Daily cover schedule: closing covers behind shut windows, listening on %s", window_sensors)
             unsubs.append(async_track_state_change_event(self._hass, window_sensors, _on_window_change))
+
+        entities = sorted(
+            {*self._daily_cover_targets(), *(item.get(CONF_ITEM_MY_BUTTON) or "" for item in self._daily_cover_items())}
+            - {""}
+        )
+        if entities:
+
+            async def _catch_up_and_notify() -> None:
+                await self.async_check_daily_schedule(dt_util.now())
+                on_change()
+
+            @callback
+            def _on_cover_change(event: Event[EventStateChangedData]) -> None:
+                if not (self._missed_opens or self._missed_closes or self._waiting_for_window):
+                    return
+                if _is_available(event.data["new_state"]) and not _is_available(event.data["old_state"]):
+                    self._entry.async_create_background_task(
+                        self._hass, _catch_up_and_notify(), "homeshift cover catch-up"
+                    )
+
+            unsubs.append(async_track_state_change_event(self._hass, entities, _on_cover_change))
 
         @callback
         def _unsub_all() -> None:
@@ -1055,8 +1087,13 @@ class CoverManager:
         return sun, trigger
 
     def opened_on(self, day: date) -> bool:
-        """Return True once the scheduled morning open has moved a cover on `day`."""
-        return self._daily_opened_date == day or (self._reached_date == day and bool(self._opened_covers))
+        """Return True once the scheduled morning open has run on `day`.
+
+        Not while every cover missed it: none has moved, so the open time can
+        still follow a mode change.
+        """
+        targets = self._daily_cover_targets()
+        return self._daily_opened_date == day and not (targets and self._missed_opens.issuperset(targets))
 
     def open_datetime(self, now: datetime) -> datetime | None:
         """Return today's computed cover_open_time combined with now's date/tz.
@@ -1099,8 +1136,10 @@ class CoverManager:
         Covers configured with a My position button close to that position
         (a button press) instead of receiving close_cover, so a cover that
         must not close fully never does (see _my_button_presses).
-        Each cover gets its own call: when one fails, only that one is tried
-        again on the next poll.
+        Each cover gets its own call. One that is unavailable or whose call
+        fails is tried again, alone, on the next polls and as soon as it is
+        available again: until the evening close for a missed open, until the
+        next morning for a missed close.
         Inhibited covers (see async_inhibit) receive neither action, and a
         missed action is not caught up once the inhibition ends.
         Both rules apply to the entity ids configured here, which are not
@@ -1118,101 +1157,123 @@ class CoverManager:
             await self._async_run_daily_actions(now, today, targets)
 
     async def _async_run_daily_actions(self, now: datetime, today: date, targets: list[str]) -> None:
-        """Send today's open and close actions, at most once each.
+        """Send today's open and close actions once each, then catch up the covers they missed.
 
         Runs under _action_lock: each "already done today" guard below is only
         written after its service call is awaited, so overlapping callers must
         not interleave here.
         """
-        if self._reached_date != today:
-            self._reached_date = today
-            self._opened_covers = set()
-            self._closed_covers = set()
-
+        open_time = _parse_time_str(self.cover_open_time) if self.cover_open_time else None
         close_time = _parse_time_str(self.daily_close_time) if self.daily_close_time else None
-        if self._daily_opened_date != today and self.cover_open_time:
-            open_time = _parse_time_str(self.cover_open_time)
-            if open_time is not None and close_time is not None and now.time() >= close_time:
-                # The morning open was missed (Home Assistant down, a failed
-                # call retried all day) and the evening close is due: opening
+        close_due = close_time is not None and now.time() >= close_time
+
+        if open_time is not None and now.time() >= open_time:
+            if close_due:
+                # The morning open was missed (Home Assistant down, a cover
+                # unavailable all day) and the evening close is due: opening
                 # now would only raise the covers to lower them again in the
                 # same run.
-                _LOGGER.debug(
-                    "Daily cover schedule: open at %s missed and close time %s passed — not caught up",
-                    self.cover_open_time,
-                    self.daily_close_time,
-                )
-            elif open_time is not None and now.time() >= open_time:
-                await self._async_open_targets(targets, now, today)
-
-        if self._daily_closed_date != today and self.daily_close_time:
-            if close_time is not None and now.time() >= close_time:
-                remaining = [cover for cover in targets if cover not in self._closed_covers]
-                closed, failed, blocked = await self._async_close_targets(
-                    remaining, f"Daily cover schedule (close_time={self.daily_close_time})", now
-                )
-                self._closed_covers |= closed
-                self.covers_left_open = blocked
-                self.covers_left_open_date = today
-                if failed:
-                    # Retried on the next poll, for the covers not closed yet.
-                    await self._async_save_state()
-                    return
-
-                self._daily_closed_date = today
-                self._waiting_for_window = dict(blocked)
-                if blocked and self._close_when_window_shuts():
-                    for cover, sensor in blocked.items():
-                        _LOGGER.info(
-                            "Daily cover schedule: cover '%s' will close once window sensor '%s' "
-                            "reports the window shut (until the next morning open)",
-                            cover,
-                            sensor,
-                        )
+                if self._daily_opened_date != today:
+                    _LOGGER.debug(
+                        "Daily cover schedule: open at %s missed and close time %s passed — not caught up",
+                        self.cover_open_time,
+                        self.daily_close_time,
+                    )
+            elif self._daily_opened_date != today:
+                self._missed_opens = await self._async_open_targets(targets, now)
+                self._warn_missed("opened", self._missed_opens, "before the evening close")
+                self._daily_opened_date = today
+                # Morning: last night's closes are over, whether they waited
+                # for the cover to answer or for its window to shut.
+                self._missed_closes = set()
+                self._waiting_for_window = {}
                 await self._async_save_state()
+            elif self._missed_opens:
+                await self._async_catch_up_opens(targets, now)
+
+        if close_due and self._daily_closed_date != today:
+            missed, blocked = await self._async_close_targets(
+                targets, f"Daily cover schedule (close_time={self.daily_close_time})", now
+            )
+            self._warn_missed("closed", missed, "before the next morning open")
+            self._missed_opens = set()
+            self._missed_closes = missed
+            self.covers_left_open = blocked | dict.fromkeys(sorted(missed), "")
+            self.covers_left_open_date = today
+            self._daily_closed_date = today
+            self._waiting_for_window = dict(blocked)
+            if blocked and self._close_when_window_shuts():
+                for cover, sensor in blocked.items():
+                    _LOGGER.info(
+                        "Daily cover schedule: cover '%s' will close once window sensor '%s' "
+                        "reports the window shut (until the next morning open)",
+                        cover,
+                        sensor,
+                    )
+            await self._async_save_state()
+        elif self._missed_closes and self._is_night(now):
+            await self._async_catch_up_closes(targets, now, today)
 
         await self._async_close_behind_shut_windows(now)
 
-    async def _async_open_targets(self, targets: list[str], now: datetime, today: date) -> None:
-        """Open the covers today's morning open has not reached yet.
+    @staticmethod
+    def _warn_missed(action: str, covers: set[str], limit: str) -> None:
+        """Warn once about the covers a scheduled action could not move."""
+        if covers:
+            _LOGGER.warning(
+                "Daily cover schedule: could not be %s: %s — tried again until they answer, %s",
+                action,
+                sorted(covers),
+                limit,
+            )
 
-        One call per cover, sent together, so a cover that fails is the only
-        one tried again on the next poll. A cover heat protection closed
-        meanwhile stays closed for the day. The open is done once no call
-        failed.
+    async def _async_open_targets(self, targets: list[str], now: datetime) -> set[str]:
+        """Open the covers, one call each, sent together. Return those that could not be opened.
+
+        Inhibited covers are left alone, and so is a cover heat protection
+        closed today: neither counts as missed.
         """
-        open_targets = [cover for cover in self._without_inhibited(targets, now) if cover not in self._opened_covers]
+        covers = self._without_inhibited(targets, now)
         if self._heat_closed:
             protected = set(self._heat_cover_entities())
-            open_targets = [cover for cover in open_targets if cover not in protected]
+            covers = [cover for cover in covers if cover not in protected]
+        # Home Assistant skips an unavailable entity without an error.
+        reachable = [cover for cover in covers if self._can_move(cover)]
+        if not reachable:
+            _LOGGER.debug("Daily cover schedule: no cover to open among %s", targets)
+            return set(covers)
 
-        if open_targets:
-            _LOGGER.info(
-                "Daily cover schedule: opening covers %s (open_time=%s)", open_targets, self.cover_open_time
-            )
-            results = await asyncio.gather(
-                *(
-                    self._async_call_service("cover", "open_cover", [cover], "Daily cover schedule")
-                    for cover in open_targets
-                )
-            )
-            opened = {cover for cover, succeeded in zip(open_targets, results, strict=True) if succeeded}
-            if not opened:
-                return
-            self._opened_covers |= opened
-            if all(results):
-                self._daily_opened_date = today
-        else:
-            _LOGGER.info(
-                "Daily cover schedule: nothing left to open at %s — the other covers are inhibited or closed "
-                "against the heat",
-                self.cover_open_time,
-            )
-            self._daily_opened_date = today
+        _LOGGER.info("Daily cover schedule: opening covers %s (open_time=%s)", reachable, self.cover_open_time)
+        results = await asyncio.gather(
+            *(self._async_call_service("cover", "open_cover", [cover], "Daily cover schedule") for cover in reachable)
+        )
+        return set(covers) - {cover for cover, succeeded in zip(reachable, results, strict=True) if succeeded}
 
-        # Morning: a window shut from now on no longer closes the cover it
-        # held up last night.
-        self._waiting_for_window = {}
+    async def _async_catch_up_opens(self, targets: list[str], now: datetime) -> None:
+        """Open the covers this morning's open missed, those that answer now."""
+        missed = await self._async_open_targets([cover for cover in targets if cover in self._missed_opens], now)
+        if missed != self._missed_opens:
+            self._missed_opens = missed
+            await self._async_save_state()
+
+    async def _async_catch_up_closes(self, targets: list[str], now: datetime, today: date) -> None:
+        """Close the covers last evening's close missed, those that answer now.
+
+        Same rules as the evening close: one whose window is open by now stays
+        up and waits for it.
+        """
+        pending = [cover for cover in targets if cover in self._missed_closes]
+        missed, blocked = await self._async_close_targets(pending, "Daily cover schedule, catching up", now)
+        if missed == self._missed_closes:
+            return
+        caught_up = self._missed_closes - missed
+        self._missed_closes = missed
+        self._waiting_for_window |= blocked
+        self.covers_left_open = {
+            cover: sensor for cover, sensor in self.covers_left_open.items() if cover not in caught_up
+        } | blocked
+        if blocked:
+            self.covers_left_open_date = today
         await self._async_save_state()
 
     def _close_when_window_shuts(self) -> bool:
@@ -1228,6 +1289,16 @@ class CoverManager:
     def waiting_for_window(self) -> dict[str, str]:
         """The covers waiting for their window to shut, as {cover: window sensor}."""
         return dict(self._waiting_for_window)
+
+    @property
+    def missed_opens(self) -> list[str]:
+        """The covers this morning's open could not move (for diagnostics)."""
+        return sorted(self._missed_opens)
+
+    @property
+    def missed_closes(self) -> list[str]:
+        """The covers last evening's close could not move (for diagnostics)."""
+        return sorted(self._missed_closes)
 
     def _closed_since_last_open(self) -> bool:
         """Return True when the latest scheduled action was the evening close.
@@ -1285,6 +1356,8 @@ class CoverManager:
             state = self._hass.states.get(sensor)
             if state is None or state.state not in WINDOW_CLOSED_STATES or cover in inhibited:
                 continue
+            if not self._can_move(cover, buttons[cover]):
+                continue  # closed once it is available again
             if self._is_closed(cover):
                 done.append(cover)
                 continue
@@ -1312,7 +1385,7 @@ class CoverManager:
 
     async def _async_close_targets(
         self, targets: list[str], context: str, now: datetime
-    ) -> tuple[set[str], set[str], dict[str, str]]:
+    ) -> tuple[set[str], dict[str, str]]:
         """Close `targets`, daily-schedule covers, the way the evening close does.
 
         A cover whose window sensor reports the window open is left up (and
@@ -1323,9 +1396,9 @@ class CoverManager:
         back to its favourite position, and some integrations reject a close
         on a closed cover. Inhibited covers are left alone and are not
         reported as left up. Each cover gets its own call, so one failing
-        cover never holds back the others, and the retry on the next poll
-        only reaches the covers still open. Returns the covers now closed,
-        those whose call failed, and those left up as {cover: window sensor}.
+        cover never holds back the others. Returns the covers that could not
+        be closed (unavailable, or a failed call), and those left up as
+        {cover: window sensor}.
         """
         inhibited = set(self.inhibitions(now))
         skip = inhibited | (set(self._daily_cover_targets()) - set(targets))
@@ -1343,22 +1416,31 @@ class CoverManager:
         if already_closed:
             _LOGGER.debug("%s: already closed, nothing to send: %s", context, sorted(already_closed))
 
-        closed = already_closed - set(blocked) - inhibited
-        failed: set[str] = set()
+        # Home Assistant skips an unavailable entity without an error.
+        missed = {cover for cover in close_targets if not self._can_move(cover)}
+        missed |= {cover for cover, button in presses if not self._can_move(cover, button)}
         for cover in close_targets:
+            if cover in missed:
+                continue
             _LOGGER.info("%s: closing cover '%s'", context, cover)
-            succeeded = await self._async_call_service("cover", "close_cover", [cover], context)
-            (closed if succeeded else failed).add(cover)
+            if not await self._async_call_service("cover", "close_cover", [cover], context):
+                missed.add(cover)
 
         for cover, button in presses:
+            if cover in missed:
+                continue
             _LOGGER.info("%s: pressing My position button '%s' for cover '%s'", context, button, cover)
-            succeeded = await self._async_call_service("button", "press", button, context)
-            (closed if succeeded else failed).add(cover)
+            if not await self._async_call_service("button", "press", button, context):
+                missed.add(cover)
 
         if not close_targets and not presses and blocked:
             _LOGGER.warning("%s: nothing closed — every cover left to close is behind an open window", context)
 
-        return closed, failed, blocked
+        return missed, blocked
+
+    def _can_move(self, cover: str, button: str = "") -> bool:
+        """Return whether a cover, and the My button that closes it if any, can receive a command."""
+        return all(_is_available(self._hass.states.get(entity_id)) for entity_id in (cover, button) if entity_id)
 
     def _is_closed(self, entity_id: str) -> bool:
         """Return whether the cover's state reads closed."""
@@ -1387,6 +1469,10 @@ class CoverManager:
             _LOGGER.info("Manual cover open: every configured cover is inhibited")
             return True
         async with self._action_lock:
+            # Asked to be open: an evening close missed earlier is off.
+            if self._missed_closes:
+                self._missed_closes = set()
+                await self._async_save_state()
             _LOGGER.info("Manual cover open: opening covers %s", targets)
             return await self._async_call_service("cover", "open_cover", targets, "Manual cover open")
 
@@ -1406,5 +1492,9 @@ class CoverManager:
             _LOGGER.warning("Manual cover close: no cover configured in the daily schedule")
             return False
         async with self._action_lock:
-            _closed, failed, _blocked = await self._async_close_targets(targets, "Manual cover close", dt_util.now())
-            return not failed
+            # Asked to be closed: a morning open missed earlier is off.
+            if self._missed_opens:
+                self._missed_opens = set()
+                await self._async_save_state()
+            missed, _blocked = await self._async_close_targets(targets, "Manual cover close", dt_util.now())
+            return not missed

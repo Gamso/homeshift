@@ -545,6 +545,7 @@ async def test_buttons_and_services_move_the_covers(hass: HomeAssistant, freezer
 
     freezer.move_to("2026-03-03 11:00:00+00:00")  # 03:00 local: no scheduled open or close due
     entry = make_entry(options={CONF_DAILY_COVER_ITEMS: COVER_ITEMS})
+    hass.states.async_set("cover.salon", "open")
     await setup_entry(hass, entry)
     calls = async_mock_service(hass, "cover", service)
 
@@ -554,6 +555,30 @@ async def test_buttons_and_services_move_the_covers(hass: HomeAssistant, freezer
 
     assert len(calls) == 1
     assert calls[0].data["entity_id"] == ["cover.salon"]
+
+
+async def test_a_cover_moves_as_soon_as_it_is_available_again(hass: HomeAssistant, freezer) -> None:
+    """No need to wait for the next poll, and a cover that merely moves triggers nothing."""
+    from pytest_homeassistant.common import async_mock_service
+
+    freezer.move_to("2026-03-03 22:00:00+00:00")  # a Tuesday, 14:00 local
+    hass.states.async_set("cover.salon", "unavailable")
+    opened = async_mock_service(hass, "cover", "open_cover")
+    entry = make_entry(
+        options={CONF_DAILY_COVER_ITEMS: COVER_ITEMS, "daily_cover_open_time_map": "home:08:00, work:08:00"}
+    )
+    await setup_entry(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert opened == []
+
+    hass.states.async_set("cover.salon", "closed")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert [call.data["entity_id"] for call in opened] == [["cover.salon"]]
+
+    hass.states.async_set("cover.salon", "unavailable")
+    hass.states.async_set("cover.salon", "open")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(opened) == 1
 
 
 async def test_a_failing_cover_leaves_the_buttons_available(hass: HomeAssistant) -> None:
